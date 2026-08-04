@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% if pending %}<meta http-equiv="refresh" content="15">{% endif %}
+<title>書籤知識庫{% if pending %}(處理中 {{ processed }}/{{ processed + pending }}){% endif %}</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.7 system-ui, "PingFang TC", sans-serif; max-width: 900px;
+         margin: 0 auto; padding: 1.5rem; }
+  a { color: inherit; }
+  form { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0 1.5rem; }
+  input, select, button { font: inherit; padding: .4rem .6rem; border-radius: 6px;
+                          border: 1px solid #8884; background: transparent; color: inherit; }
+  input[name=q] { flex: 1 1 14rem; }
+  article { border-top: 1px solid #8884; padding: .9rem 0; }
+  article h2 { font-size: 1.05rem; margin: 0 0 .3rem; }
+  .meta { font-size: .85rem; opacity: .7; display: flex; flex-wrap: wrap; gap: .5rem; }
+  .tag { font-size: .8rem; border: 1px solid #8886; border-radius: 999px;
+         padding: .1rem .6rem; text-decoration: none; }
+  .cat { font-weight: 600; }
+  .empty { opacity: .6; padding: 2rem 0; }
+  .bar { height: 6px; border-radius: 999px; background: #8883; overflow: hidden; margin: .6rem 0; }
+  .bar > i { display: block; height: 100%; background: currentColor; }
+  .add { border: 1px dashed #8886; border-radius: 8px; padding: .9rem; margin: 1rem 0; }
+  .msg { background: #8882; border-radius: 6px; padding: .5rem .8rem; }
+</style>
+
+<h1>書籤知識庫</h1>
+
+{% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
+
+<form class="add" method="post" action="/add" enctype="multipart/form-data">
+  <input name="url" placeholder="貼上文章網址,例如 https://blog.example.com/post/1" style="flex:1 1 20rem">
+  <label>或上傳我的最愛 <input type="file" name="file" accept=".html,.htm"></label>
+  <select name="doc_model" title="產生知識文檔的模型">
+    {% for m in all_models %}
+      <option value="{{ m }}" {% if m == doc_model %}selected{% endif %}>{{ m }}</option>
+    {% endfor %}
+  </select>
+  <button>加入處理</button>
+</form>
+
+{% if pending %}
+  <div class="bar"><i style="width: {{ (100 * processed / (processed + pending)) | round(1) }}%"></i></div>
+  <p class="meta">⏳ ingest.py 處理中 {{ processed }}/{{ processed + pending }} 筆,本頁每 15 秒自動更新</p>
+{% endif %}
+<p class="meta">
+  已整理 {{ total }} 篇
+  {% if fails %}·
+    {% if show_fail %}<a href="/">← 回到已整理</a>
+    {% else %}<a href="/?status=fail">未成功 {{ fails }} 篇</a>{% endif %}
+  {% endif %}
+  {% if gov %}· <a href="/?status=fail">政府網站待確認 {{ gov }} 篇</a>{% endif %}
+</p>
+
+<form>
+  {% if show_fail %}<input type="hidden" name="status" value="fail">{% endif %}
+  <input name="q" value="{{ q }}" placeholder="搜尋標題、正文、知識文檔、標籤…">
+  <select name="category">
+    <option value="">全部分類</option>
+    {% for c in categories %}
+      <option value="{{ c }}" {% if c == category %}selected{% endif %}>{{ c }}</option>
+    {% endfor %}
+  </select>
+  <select name="model">
+    <option value="">全部模型</option>
+    {% for m in models %}
+      <option value="{{ m }}" {% if m == model %}selected{% endif %}>{{ m }}</option>
+    {% endfor %}
+  </select>
+  <button>篩選</button>
+  {% if q or category or tag or model %}<a href="/{{ '?status=fail' if show_fail }}">清除</a>{% endif %}
+</form>
+
+{% if tag %}<p>標籤:<b>{{ tag }}</b> <a href="/">清除</a></p>{% endif %}
+
+{% for a in rows %}
+  <article>
+    <h2><a href="/a/{{ a.rowid }}">{{ a.title }}</a></h2>
+    <div class="meta">
+      {% if a.category %}<span class="cat">{{ a.category }}</span>{% endif %}
+      <span>{{ a.domain }}</span>
+      {% if a.folder %}<span>📁 {{ a.folder }}</span>{% endif %}
+      {% if a.status != 'ok' %}<span>⚠ {{ a.reason }}</span>{% endif %}
+      {% if a.doc_model %}<span>{{ a.doc_model }}</span>{% endif %}
+    </div>
+    {% if a.tags %}
+      <div class="meta" style="margin-top:.4rem">
+        {% for t in a.tags | fromjson %}<a class="tag" href="/?tag={{ t }}">{{ t }}</a>{% endfor %}
+      </div>
+    {% endif %}
+  </article>
+{% else %}
+  <p class="empty">沒有符合的文章。</p>
+{% endfor %}
