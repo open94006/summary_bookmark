@@ -1,6 +1,7 @@
 """唯讀瀏覽網站:列表 / 分類標籤篩選 / 全文搜尋 / 詳情。跑法:flask --app app run"""
 
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from flask import Flask, abort, g, redirect, render_template, request, url_for
 from ingest import DEFAULT_DOC_MODEL, DEFAULT_TAG_MODEL, MODELS, connect, parse_bookmarks, seed
 
 DB_FILE = "kb.db"
+# 雲端(Cloud Run)沒有 Ollama,檔案系統也是暫時的 → 關掉寫入路徑
+READONLY = os.environ.get("READONLY") == "1"
 app = Flask(__name__)
 
 
@@ -87,6 +90,9 @@ def add():
     """收 URL 或我的最愛檔案 → 登記成 pending → 背景跑 ingest.py。
     ponytail: 直接 Popen 一個子行程,不做 worker daemon。首頁本來就每 15 秒自動刷新,
               進度自然會出現;單人本機用途,這樣就夠"""
+    if READONLY:
+        return redirect(url_for("index", msg="雲端版唯讀,請在本機新增後重新部署"))
+
     doc_model = request.form.get("doc_model") or DEFAULT_DOC_MODEL
     if doc_model not in MODELS:
         return redirect(url_for("index", msg="未知的模型"))

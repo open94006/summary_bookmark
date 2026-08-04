@@ -1,0 +1,7 @@
+# 必須存在:否則 gcloud 會沿用 .gitignore,而 kb.db 在 .gitignore 裡 → 上傳空資料庫
+
+.venv/
+**pycache**/
+.git/
+.DS_Store
+PLAYGROUND.md
