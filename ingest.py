@@ -17,6 +17,7 @@
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -40,6 +41,9 @@ MODELS = {
 }
 DEFAULT_DOC_MODEL = "taide-2602"   # 長文:繁中品質優先
 DEFAULT_TAG_MODEL = "qwen3:4b"     # 短輸出:速度優先
+# ponytail: 只限 CPU 執行緒數(一半核心)。RAM 由模型大小決定,client 端壓不住,
+# 要壓 RAM 就在 Ollama 伺服器設 OLLAMA_MAX_LOADED_MODELS=1 或換小模型。
+NUM_THREAD = max(1, (os.cpu_count() or 2) // 2)
 
 CATEGORIES = ["資安", "前端", "後端", "網路與基礎建設",
               "DevOps", "AI與資料", "工具與服務", "其他"]
@@ -237,7 +241,7 @@ def _chat_json(model, prompt, schema):
         model=model,
         messages=[{"role": "user", "content": prompt}],
         format=schema,
-        options={"num_ctx": cfg["num_ctx"], "temperature": 0.3},
+        options={"num_ctx": cfg["num_ctx"], "temperature": 0.3, "num_thread": NUM_THREAD},
         **kwargs,
     )
     return json.loads(r["message"]["content"])

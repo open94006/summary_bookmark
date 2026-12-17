@@ -3,3 +3,4 @@ kb.db
 __pycache__/
 .DS_Store
 PLAYGROUND.md
+graphify-out/
