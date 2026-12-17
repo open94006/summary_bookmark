@@ -21,7 +21,7 @@ import os
 import sqlite3
 import sys
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import ollama
 import trafilatura
@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS articles (
   tag_model   TEXT,
   status      TEXT,
   reason      TEXT,
+  image       TEXT,
   updated_at  TEXT
 );
 """
@@ -197,6 +198,14 @@ def ask_gov(url, allow_gov):
     return None if ans == "y" else ("ask_gov", "你選擇略過")
 
 
+def clean_image(page_url, raw):
+    """og:image 來自外部網站,不可信:補成絕對網址,只收 http/https"""
+    if not raw:
+        return ""
+    full = urljoin(page_url, raw.strip())
+    return full if urlparse(full).scheme in ("http", "https") else ""
+
+
 def fetch_content(url, allow_gov=False):
     """擷取正文。回傳 (dict|None, status, reason)"""
     if (hit := policy_skip(url)):
@@ -226,6 +235,7 @@ def fetch_content(url, allow_gov=False):
         "body": text,
         "author": data.get("author") or "",
         "published": data.get("date") or "",
+        "image": clean_image(url, data.get("image")),
     }, "ok", ""
 
 
@@ -290,6 +300,19 @@ def _call_with_retry(model, prompt, schema, label, tries=3):
     raise ValueError(f"{label} {tries} 次都不合格")
 
 
+def clean_doc(text):
+    """拿掉模型把整份文件包起來的 ```markdown fence。```python 這類真正的程式碼區塊不動"""
+    lines = text.split("\n")
+    kept = [l for l in lines if l.strip().lower() not in ("```markdown", "```md")]
+    if len(kept) == len(lines):
+        return text
+    # 包裹 fence 的結尾:拿掉開頭後 fence 變奇數,最後一個單獨的 ``` 就是它
+    fences = [i for i, l in enumerate(kept) if l.strip().startswith("```")]
+    if len(fences) % 2 and kept[fences[-1]].strip() == "```":
+        del kept[fences[-1]]
+    return "\n".join(kept).strip()
+
+
 def gen_doc(model, bm, body):
     max_chars = MODELS.get(model, {}).get("max_chars", 6000)
     prompt = f"""你是台灣的知識庫整理助手。以下是一個網頁書籤與其實際內文。
@@ -335,6 +358,10 @@ def connect(db_file):
     conn = sqlite3.connect(db_file)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA_SQL)
+    # CREATE TABLE IF NOT EXISTS 不會替舊表加欄位 → 自己補
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(articles)")}
+    if "image" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN image TEXT DEFAULT ''")
     return conn
 
 
@@ -344,7 +371,7 @@ def _row(bm, **fields):
         "add_date": bm.get("add_date"), "domain": urlparse(bm["url"]).netloc,
         "author": "", "published": "", "body": "", "doc": "",
         "key_points": "[]", "explore": "[]", "category": "", "tags": "[]",
-        "doc_model": "", "tag_model": "", "status": "pending", "reason": "",
+        "doc_model": "", "tag_model": "", "status": "pending", "reason": "", "image": "",
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     row.update(fields)
@@ -418,7 +445,7 @@ def run(args):
         tags = [to_tw(s) for s in tag["tags"]]
         save(
             conn, bm, status="ok", **content,
-            doc=to_tw(doc["doc"].strip()),
+            doc=clean_doc(to_tw(doc["doc"].strip())),
             key_points=json.dumps([to_tw(s) for s in doc["key_points"]], ensure_ascii=False),
             explore=json.dumps([to_tw(s) for s in doc["explore"]], ensure_ascii=False),
             category=tag["category"],
@@ -438,6 +465,38 @@ def run(args):
               f"(在終端機重跑即會逐筆詢問,或加 --allow-gov 全部處理):")
         for r in pending:
             print(f"  {r['url']}")
+
+
+def backfill_images(db_file):
+    """替既有 ok 文章補封面圖:只抓 metadata,不呼叫模型。
+    不走 save():它會用 _row() 預設值把 doc、tags 等欄位洗掉"""
+    conn = connect(db_file)
+    todo = conn.execute(
+        "SELECT url FROM articles WHERE status='ok' AND (image IS NULL OR image='')").fetchall()
+    filled = 0
+    for i, r in enumerate(todo, 1):
+        url = r["url"]
+        downloaded = trafilatura.fetch_url(url)
+        meta = trafilatura.extract_metadata(downloaded) if downloaded else None
+        image = clean_image(url, meta.image if meta else None)
+        print(f"[{i}/{len(todo)}] {'有圖' if image else '無圖'}  {url[:70]}")
+        if image:   # 抓失敗或沒圖就跳過,不改 status
+            conn.execute("UPDATE articles SET image=? WHERE url=?", (image, url))
+            conn.commit()
+            filled += 1
+    print(f"補上 {filled}/{len(todo)} 篇封面圖")
+
+
+def fix_docs(db_file):
+    """只改 doc 欄。不走 save():它會用 _row() 預設值把其他欄位洗掉"""
+    conn = connect(db_file)
+    n = 0
+    for r in conn.execute("SELECT url, doc FROM articles WHERE status='ok'").fetchall():
+        if (new := clean_doc(r["doc"] or "")) != (r["doc"] or ""):
+            conn.execute("UPDATE articles SET doc=? WHERE url=?", (new, r["url"]))
+            n += 1
+    conn.commit()
+    print(f"修正 {n} 篇知識文檔")
 
 
 def self_check(path):
@@ -482,6 +541,31 @@ def self_check(path):
     assert policy_skip("https://app.zerossl.com/dashboard") == ("skip_login", "登入牆")
     assert is_gov("https://www.moda.gov.tw/press/1") and not is_gov("https://github.com/x")
 
+    # 知識文檔:包裹式 / 只有開頭的 ```markdown 拿掉,真正的程式碼區塊保留
+    assert clean_doc("```markdown\n# 標題\n內文\n```") == "# 標題\n內文"
+    assert clean_doc("- 重點\n\n```markdown\n## 背景\n內文") == "- 重點\n\n## 背景\n內文"
+    code = "## 範例\n```python\nprint(1)\n```\n結尾"
+    assert clean_doc(code) == code
+    assert clean_doc("```markdown\n## 範例\n```python\nprint(1)\n```\n```") == "## 範例\n```python\nprint(1)\n```"
+
+    # 封面圖:相對路徑補全、危險 scheme 擋掉
+    assert clean_image("https://ex.com/p", "javascript:alert(1)") == ""
+    assert clean_image("https://ex.com/p", "data:image/png;base64,xx") == ""
+    assert clean_image("https://ex.com/p", "/img/a.png") == "https://ex.com/img/a.png"
+    assert clean_image("https://ex.com/p", "//cdn.ex.com/a.png") == "https://cdn.ex.com/a.png"
+    assert clean_image("https://ex.com/p", None) == ""
+
+    # 遷移:沒有 image 欄的舊表經 connect() 後補上欄位,原資料不動
+    import tempfile
+    old = os.path.join(tempfile.mkdtemp(), "old.db")
+    with sqlite3.connect(old) as c:
+        c.execute("CREATE TABLE articles (url TEXT PRIMARY KEY, title TEXT)")
+        c.execute("INSERT INTO articles VALUES ('https://ex.com', '舊資料')")
+    c = connect(old)
+    assert "image" in {r["name"] for r in c.execute("PRAGMA table_info(articles)")}, "遷移沒有補上 image 欄"
+    assert c.execute("SELECT title FROM articles").fetchone()[0] == "舊資料", "遷移弄丟舊資料"
+    c.close()
+
     print(f"self-check OK — {len(bms)} 筆,資料夾/標題/繁體轉換/略過政策皆正常")
 
 
@@ -496,10 +580,18 @@ def main():
     p.add_argument("--retry", action="store_true", help="連先前失敗/略過的也重跑")
     p.add_argument("--allow-gov", action="store_true", help="政府網站不逐筆詢問,一律處理")
     p.add_argument("--self-check", action="store_true")
+    p.add_argument("--backfill-images", action="store_true", help="替既有文章補封面圖(不呼叫模型)")
+    p.add_argument("--fix-docs", action="store_true", help="清掉既有知識文檔裡包住整份的 ```markdown")
     args = p.parse_args()
 
     if args.self_check:
         self_check(args.file)
+        return
+    if args.backfill_images:
+        backfill_images(args.db)
+        return
+    if args.fix_docs:
+        fix_docs(args.db)
         return
     run(args)
 

@@ -75,7 +75,7 @@ def index():
 
     return render_template(
         "list.html", rows=rows, q=q, category=category, tag=tag, model=model,
-        show_fail=show_fail, pending=pending, processed=processed,
+        show_fail=show_fail, pending=pending, processed=processed, readonly=READONLY,
         all_models=list(MODELS), doc_model=DEFAULT_DOC_MODEL, msg=request.args.get("msg", ""),
         categories=facet("SELECT DISTINCT category FROM articles WHERE status='ok' ORDER BY 1"),
         models=facet("SELECT DISTINCT doc_model FROM articles WHERE status='ok' ORDER BY 1"),
@@ -135,4 +135,6 @@ def detail(rowid):
     if not row:
         abort(404)
     body = markdown.markdown(row["doc"] or "", extensions=["fenced_code", "tables"])
-    return render_template("detail.html", a=row, doc_html=body)
+    cats = [r[0] for r in db().execute(
+        "SELECT DISTINCT category FROM articles WHERE status='ok' AND category != '' ORDER BY 1")]
+    return render_template("detail.html", a=row, doc_html=body, categories=cats)
