@@ -3,7 +3,6 @@
 流程:bookmarks.html → trafilatura 擷取正文 → 兩次 Ollama 呼叫(JSON schema 強制結構) → SQLite
 
 用法:
-    python ingest.py --self-check              # 只驗解析器,不連網不打模型
     python ingest.py --limit 3                 # 小批試跑
     python ingest.py                           # 全跑(已完成的自動跳過)
     python ingest.py --doc-model qwen3:4b --tag-model qwen3:4b    # win11 低配用法
@@ -16,6 +15,7 @@
 """
 
 import argparse
+import fcntl
 import json
 import os
 import sqlite3
@@ -355,7 +355,8 @@ def gen_tags(model, bm, body):
 # ---------- DB ----------
 
 def connect(db_file):
-    conn = sqlite3.connect(db_file)
+    # timeout = SQLite busy_timeout:別的連線在寫時等它,不要直接丟 database is locked
+    conn = sqlite3.connect(db_file, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA_SQL)
     # CREATE TABLE IF NOT EXISTS 不會替舊表加欄位 → 自己補
@@ -413,19 +414,39 @@ def run(args):
     if added:
         print(f"新登記 {added} 筆待處理")
 
-    # 預設只跑 pending。失敗過的不自動重試 —— 死連結每次重抓是浪費,要重試加 --retry
-    cond = "status != 'ok'" if args.retry else "status = 'pending'"
-    todo = [dict(r) for r in conn.execute(
-        f"SELECT * FROM articles WHERE {cond} ORDER BY rowid")]
-    if args.limit:
-        todo = todo[:args.limit]
+    # 同一時間只讓一個行程處理(BM-16)。拿不到鎖就排隊等,不直接結束:
+    # 直接結束會有空窗 —— 持鎖者剛查完「沒有 pending」正要退出,新登記的那筆就沒人做。
+    # 行程被 kill -9 時 OS 會自動放鎖;我們不寫 processing 狀態,所以那筆仍是 pending,下次會重做。
+    # ponytail: 單機檔案鎖。要多台機器一起跑再改成資料庫層的 atomic claim + lease
+    lock = open(f"{args.db}.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("另一個 ingest 正在處理,排隊等它結束…")
+        fcntl.flock(lock, fcntl.LOCK_EX)
 
+    # 預設只跑 pending。失敗過的不自動重試 —— 死連結每次重抓是浪費,要重試加 --retry。
+    # --url 只做那一筆:不是 ok 就重做(失敗的也算),已經 ok 要加 --retry 才重跑
+    if args.url:
+        cond, params = ("url = ?", (args.url,)) if args.retry else ("url = ? AND status != 'ok'", (args.url,))
+    else:
+        cond, params = ("status != 'ok'" if args.retry else "status = 'pending'"), ()
     done = conn.execute("SELECT COUNT(*) FROM articles WHERE status='ok'").fetchone()[0]
-    print(f"已完成 {done} 筆,本次處理 {len(todo)} 筆")
+    left = conn.execute(f"SELECT COUNT(*) FROM articles WHERE {cond}", params).fetchone()[0]
+    print(f"已完成 {done} 筆,待處理 {left} 筆")
     print(f"長文模型:{args.doc_model}  分類模型:{args.tag_model}\n")
 
-    for i, bm in enumerate(todo, 1):
-        print(f"[{i}/{len(todo)}] {bm['title'][:50]}")
+    # 每輪重查下一筆,不一次撈成清單:處理途中 /add 進來的也會被這個行程接著做。
+    # 用 rowid 往前推進,--retry 時失敗的那筆才不會被一直重抓
+    last, i = 0, 0
+    while not (args.limit and i >= args.limit):
+        r = conn.execute(f"SELECT rowid, * FROM articles WHERE {cond} AND rowid > ? "
+                         "ORDER BY rowid LIMIT 1", (*params, last)).fetchone()
+        if r is None:
+            break
+        last, i = r["rowid"], i + 1
+        bm = dict(r)
+        print(f"[{i}] {bm['title'][:50]}")
 
         content, status, reason = fetch_content(bm["url"], args.allow_gov)
         if status != "ok":
@@ -499,76 +520,6 @@ def fix_docs(db_file):
     print(f"修正 {n} 篇知識文檔")
 
 
-def self_check(path):
-    """無網路、無模型的解析器自檢"""
-    bms = parse_bookmarks(path)
-    assert len(bms) == 10, f"應解析出 10 筆,實得 {len(bms)}"
-    for b in bms:
-        assert b["url"].startswith("http"), b
-        assert b["folder"] == "Security", f"資料夾應為 Security,實得 {b['folder']!r}"
-        # v1 的既有 bug:標題內部殘留換行與連續空白
-        assert "\n" not in b["title"], f"標題含換行:{b['title']!r}"
-        assert "  " not in b["title"], f"標題含連續空白:{b['title']!r}"
-        assert b["title"], "標題不可為空"
-    assert any(b["add_date"] for b in bms), "應至少有一筆抓到 add_date"
-    assert to_tw("这个软件的网络数据库") == "這個軟體的網路資料庫", "opencc s2twp 轉換異常"
-
-    # 略過政策:該擋的要擋,技術文章不能被誤殺
-    must_skip = {
-        "https://www.instagram.com/p/abc": "社群網站",
-        "https://www.threads.com/@someone": "社群網站",
-        "https://chatgpt.com/c/123": "AI 問答網站",
-        "https://claude.ai/chat/123": "AI 問答網站",
-        "https://liondesign.example.com/admin": "工作環境",
-        "https://shopnex.example.com/orders": "工作環境",
-        "https://shopee.tw/product/1": "購物網站",
-        "https://www.ecpay.com.tw/checkout": "金流相關",
-        "https://example.com/login": "登入牆",
-    }
-    for url, want in must_skip.items():
-        hit = policy_skip(url)
-        assert hit and hit[1] == want, f"{url} 應擋下({want}),實得 {hit}"
-    must_pass = [
-        "https://blog.miniasp.com/post/2009/01/16/Web-developer-should-know-about-HTTP-Status-Code",
-        "https://github.com/Deltik/mod_antiloris",
-        "https://securityheaders.com/",
-        "https://letsencrypt.org/zh-tw/",
-        "http://trilliums.blog.fc2.com/blog-entry-11.html",
-    ]
-    for url in must_pass:
-        assert policy_skip(url) is None, f"技術文章被誤殺:{url}"
-    # zerossl 的 /dashboard 本來就該擋(真的需要登入)
-    assert policy_skip("https://app.zerossl.com/dashboard") == ("skip_login", "登入牆")
-    assert is_gov("https://www.moda.gov.tw/press/1") and not is_gov("https://github.com/x")
-
-    # 知識文檔:包裹式 / 只有開頭的 ```markdown 拿掉,真正的程式碼區塊保留
-    assert clean_doc("```markdown\n# 標題\n內文\n```") == "# 標題\n內文"
-    assert clean_doc("- 重點\n\n```markdown\n## 背景\n內文") == "- 重點\n\n## 背景\n內文"
-    code = "## 範例\n```python\nprint(1)\n```\n結尾"
-    assert clean_doc(code) == code
-    assert clean_doc("```markdown\n## 範例\n```python\nprint(1)\n```\n```") == "## 範例\n```python\nprint(1)\n```"
-
-    # 封面圖:相對路徑補全、危險 scheme 擋掉
-    assert clean_image("https://ex.com/p", "javascript:alert(1)") == ""
-    assert clean_image("https://ex.com/p", "data:image/png;base64,xx") == ""
-    assert clean_image("https://ex.com/p", "/img/a.png") == "https://ex.com/img/a.png"
-    assert clean_image("https://ex.com/p", "//cdn.ex.com/a.png") == "https://cdn.ex.com/a.png"
-    assert clean_image("https://ex.com/p", None) == ""
-
-    # 遷移:沒有 image 欄的舊表經 connect() 後補上欄位,原資料不動
-    import tempfile
-    old = os.path.join(tempfile.mkdtemp(), "old.db")
-    with sqlite3.connect(old) as c:
-        c.execute("CREATE TABLE articles (url TEXT PRIMARY KEY, title TEXT)")
-        c.execute("INSERT INTO articles VALUES ('https://ex.com', '舊資料')")
-    c = connect(old)
-    assert "image" in {r["name"] for r in c.execute("PRAGMA table_info(articles)")}, "遷移沒有補上 image 欄"
-    assert c.execute("SELECT title FROM articles").fetchone()[0] == "舊資料", "遷移弄丟舊資料"
-    c.close()
-
-    print(f"self-check OK — {len(bms)} 筆,資料夾/標題/繁體轉換/略過政策皆正常")
-
-
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--file", default=BOOKMARKS_FILE)
@@ -579,14 +530,10 @@ def main():
     p.add_argument("--limit", type=int, help="只處理前 N 筆")
     p.add_argument("--retry", action="store_true", help="連先前失敗/略過的也重跑")
     p.add_argument("--allow-gov", action="store_true", help="政府網站不逐筆詢問,一律處理")
-    p.add_argument("--self-check", action="store_true")
     p.add_argument("--backfill-images", action="store_true", help="替既有文章補封面圖(不呼叫模型)")
     p.add_argument("--fix-docs", action="store_true", help="清掉既有知識文檔裡包住整份的 ```markdown")
     args = p.parse_args()
 
-    if args.self_check:
-        self_check(args.file)
-        return
     if args.backfill_images:
         backfill_images(args.db)
         return

@@ -10,6 +10,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import markdown
+import nh3
+from markdown.extensions import Extension
 from flask import Flask, abort, g, redirect, render_template, request, url_for
 
 from ingest import DEFAULT_DOC_MODEL, DEFAULT_TAG_MODEL, MODELS, connect, parse_bookmarks, seed
@@ -18,6 +20,31 @@ DB_FILE = "kb.db"
 # 雲端(Cloud Run)沒有 Ollama,檔案系統也是暫時的 → 關掉寫入路徑
 READONLY = os.environ.get("READONLY") == "1"
 app = Flask(__name__)
+
+# doc 是模型讀外部網頁後寫的:網頁裡的提示詞注入可以讓模型吐出 <script>,
+# 而 Python-Markdown 會讓原始 HTML 原樣通過 → 只放行 Markdown 會產生的標籤。
+# 在顯示時才消毒:DB 存原文,白名單之後要調整也不用重跑或遷移資料。
+SANITIZE = dict(
+    tags={"h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr", "ul", "ol", "li",
+          "pre", "code", "blockquote", "strong", "em", "b", "i", "del", "a",
+          "table", "thead", "tbody", "tr", "th", "td"},
+    attributes={"a": {"href", "title"}, "code": {"class"}, "th": {"style"}, "td": {"style"}},
+    url_schemes={"http", "https", "mailto"},
+    filter_style_properties={"text-align"},   # tables 擴充用 style 表示欄位對齊
+)
+
+
+class EscapeHtml(Extension):
+    """原始 HTML 當文字顯示:文檔裡寫「<form> 元素」要看到字,不是變成真的表單或被消毒吃掉。
+    nh3 仍然要留著,擋 [x](javascript:…) 這種 Markdown 自己產生的危險連結"""
+    def extendMarkdown(self, md):
+        md.preprocessors.deregister("html_block")
+        md.inlinePatterns.deregister("html")
+
+
+def render_doc(doc):
+    html = markdown.markdown(doc or "", extensions=["fenced_code", "tables", EscapeHtml()])
+    return nh3.clean(html, **SANITIZE)
 
 
 def db():
@@ -44,7 +71,8 @@ def index():
     category = request.args.get("category", "")
     tag = request.args.get("tag", "")
     model = request.args.get("model", "")
-    show_fail = request.args.get("status") == "fail"
+    # 雲端版公開:未成功清單含被略過的工作/私人網址,不能露出
+    show_fail = not READONLY and request.args.get("status") == "fail"
 
     where, params = [], []
     where.append("status != 'ok'" if show_fail else "status = 'ok'")
@@ -80,8 +108,8 @@ def index():
         categories=facet("SELECT DISTINCT category FROM articles WHERE status='ok' ORDER BY 1"),
         models=facet("SELECT DISTINCT doc_model FROM articles WHERE status='ok' ORDER BY 1"),
         total=one("SELECT COUNT(*) FROM articles WHERE status='ok'"),
-        fails=one("SELECT COUNT(*) FROM articles WHERE status!='ok'"),
-        gov=one("SELECT COUNT(*) FROM articles WHERE status='ask_gov'"),
+        fails=0 if READONLY else one("SELECT COUNT(*) FROM articles WHERE status!='ok'"),
+        gov=0 if READONLY else one("SELECT COUNT(*) FROM articles WHERE status='ask_gov'"),
     )
 
 
@@ -129,12 +157,30 @@ def add():
     return redirect(url_for("index", msg="這些網址已經在庫裡了"))
 
 
+@app.post("/delete/<int:rowid>")
+def delete(rowid):
+    """只刪未成功的。pending 不能刪:背景 ingest 可能正在處理,save() 會把它寫回來。
+    ponytail: 硬刪除。重新匯入同一份書籤檔時這筆會再被登記;要永久排除再加黑名單"""
+    if READONLY:
+        return redirect(url_for("index", msg="雲端版唯讀,不能刪除"))
+    conn = connect(DB_FILE)
+    try:
+        n = conn.execute("DELETE FROM articles WHERE rowid = ? AND status NOT IN ('ok', 'pending')",
+                         (rowid,)).rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    if not n:
+        abort(404)
+    return redirect(url_for("index", status="fail", msg="已刪除 1 筆"))
+
+
 @app.route("/a/<int:rowid>")
 def detail(rowid):
     row = db().execute("SELECT rowid, * FROM articles WHERE rowid = ?", (rowid,)).fetchone()
-    if not row:
+    if not row or (READONLY and row["status"] != "ok"):
         abort(404)
-    body = markdown.markdown(row["doc"] or "", extensions=["fenced_code", "tables"])
+    body = render_doc(row["doc"])
     cats = [r[0] for r in db().execute(
         "SELECT DISTINCT category FROM articles WHERE status='ok' AND category != '' ORDER BY 1")]
     return render_template("detail.html", a=row, doc_html=body, categories=cats)

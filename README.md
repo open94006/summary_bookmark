@@ -25,6 +25,7 @@ bookmarks.html → trafilatura 擷取正文 → Ollama 產生知識文檔＋分�
 | `bookmarks.html` | 預設輸入的書籤檔（瀏覽器匯出的 HTML） |
 | `kb.db` | SQLite 資料庫，只有一張 `articles` 表 |
 | `Dockerfile` | 部署到 Cloud Run 用的唯讀版 |
+| `tests/` | pytest 測試，`pytest` 執行 |
 | `v1/bookmarks.py` | 第一版腳本，只留檔參考，現行流程不會用到 |
 
 `v1/bookmarks.py` 是改寫前的第一版：用 requests 抓網頁、呼叫一次模型，把結果輸出成一份 Markdown 檔，沒有資料庫、分類和網站。現在的 `ingest.py` 是由它改寫而來。
@@ -52,7 +53,6 @@ pip install -r requirements.txt
 ## 整理書籤（ingest.py）
 
 ```bash
-python ingest.py --self-check     # 只驗證解析器與略過規則，不連網、不呼叫模型
 python ingest.py --limit 3        # 先試跑 3 筆
 python ingest.py                  # 全部跑，已完成的會自動跳過
 ```
@@ -61,7 +61,7 @@ python ingest.py                  # 全部跑，已完成的會自動跳過
 |---|---|
 | `--file` | 書籤檔路徑，預設 `bookmarks.html` |
 | `--db` | 資料庫路徑，預設 `kb.db` |
-| `--url URL` | 只處理這一個網址 |
+| `--url URL` | 只處理這一個網址（失敗過的會重做；已完成的要加 `--retry` 才重跑） |
 | `--limit N` | 只處理前 N 筆 |
 | `--retry` | 先前失敗或略過的也重跑（預設不重跑） |
 | `--doc-model` / `--tag-model` | 切換長文模型與分類模型 |
@@ -117,6 +117,15 @@ flask --app app run --port 5050
 - **詳情頁：** 顯示知識文檔、重點、延伸學習路線和原文連結。
 
 設定環境變數 `READONLY=1` 會關掉新增功能，雲端版就是用這個設定。
+
+## 測試
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+測試不連網、不呼叫 Ollama：網路下載與模型回應都換成假的，資料庫用暫存檔，不會動到 `kb.db`。書籤檔用的是 `tests/fixtures/bookmarks.html`，不是你自己的 `bookmarks.html`。
 
 ## 部署到 Cloud Run（唯讀）
 

@@ -79,7 +79,7 @@
 
   {% if a.tags and a.tags != '[]' %}
     <div class="tags">
-      {% for t in a.tags | fromjson %}<a class="tag" href="/?tag={{ t }}">{{ t }}</a>{% endfor %}
+      {% for t in a.tags | fromjson %}<a class="tag" href="/?tag={{ t | urlencode }}">{{ t }}</a>{% endfor %}
     </div>
   {% endif %}
 

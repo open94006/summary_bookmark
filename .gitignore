@@ -5,3 +5,4 @@ __pycache__/
 PLAYGROUND.md
 graphify-out/
 fonts-src/
+kb.db.lock

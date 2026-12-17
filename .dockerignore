@@ -4,3 +4,12 @@ __pycache__/
 .DS_Store
 PLAYGROUND.md
 fonts-src/
+# 私人或用不到的檔案,不進映像檔
+bookmarks.html
+kb.db.bak
+v1/
+graphify-out/
+subset_font.py
+tests/
+pytest.ini
+requirements-dev.txt

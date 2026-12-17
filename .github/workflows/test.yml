@@ -1,0 +1,19 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      # 測試把 ollama 與 trafilatura 都 mock 掉 → 不需要 Ollama 伺服器、不連網、不用 secret
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest
