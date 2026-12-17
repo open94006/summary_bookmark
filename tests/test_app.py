@@ -221,3 +221,76 @@ def test_delete_readonly(client, monkeypatch):
     monkeypatch.setattr(webapp, "READONLY", True)
     assert client.post(f"/delete/{rowid(client, 'https://ex.com/dead')}").status_code == 302
     assert count(client) == 3
+
+
+# ---------- POST /retry/<id>、/allow-gov/<id>(BM-18) ----------
+
+def add_gov(c):
+    conn = ingest.connect(c.db)
+    ingest.save(conn, {"title": "政府公告", "url": "https://www.example.gov.tw/a"},
+                status="ask_gov", reason="台灣政府網站,待你確認")
+    conn.close()
+    return rowid(c, "https://www.example.gov.tw/a")
+
+
+def status_of(c, url):
+    conn = ingest.connect(c.db)
+    try:
+        return conn.execute("SELECT status FROM articles WHERE url=?", (url,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_fail_list_buttons(client):
+    gid, did = add_gov(client), rowid(client, "https://ex.com/dead")
+    _, html = page(client, status="fail")
+    assert f'action="/retry/{did}"' in html and f'action="/retry/{gid}"' in html
+    assert f'action="/allow-gov/{gid}"' in html and f'action="/allow-gov/{did}"' not in html
+
+
+def test_retry_requeues_and_spawns_once(client):
+    rid = rowid(client, "https://ex.com/dead")
+    for _ in range(3):
+        assert client.post(f"/retry/{rid}").status_code == 302
+    assert status_of(client, "https://ex.com/dead") == "pending"
+    assert len(client.popen_calls) == 1
+    cmd = client.popen_calls[0]
+    assert "ingest.py" in cmd and cmd[cmd.index("--url") + 1] == "https://ex.com/dead"
+    assert "--allow-gov" not in cmd
+
+
+def test_allow_gov_spawns_with_flag(client):
+    gid = add_gov(client)
+    assert client.post(f"/allow-gov/{gid}").status_code == 302
+    assert status_of(client, "https://www.example.gov.tw/a") == "pending"
+    assert len(client.popen_calls) == 1 and "--allow-gov" in client.popen_calls[0]
+
+
+@pytest.mark.parametrize("path", ["/retry/9999", "/allow-gov/9999"])
+def test_requeue_missing_404(client, path):
+    assert client.post(path).status_code == 404
+
+
+def test_allow_gov_rejects_non_gov(client):
+    for url in ["https://ex.com/dead", "https://ex.com/slowloris"]:
+        assert client.post(f"/allow-gov/{rowid(client, url)}").status_code == 409
+    assert status_of(client, "https://ex.com/dead") == "fetch_fail"
+    assert client.popen_calls == []
+
+
+def test_retry_rejects_ok_and_get(client):
+    rid = rowid(client, "https://ex.com/slowloris")
+    assert client.post(f"/retry/{rid}").status_code == 409
+    assert client.get(f"/retry/{rowid(client, 'https://ex.com/dead')}").status_code == 405
+    assert client.popen_calls == []
+
+
+def test_requeue_readonly(client, monkeypatch):
+    gid = add_gov(client)
+    monkeypatch.setattr(webapp, "READONLY", True)
+    for path in [f"/retry/{gid}", f"/allow-gov/{gid}"]:
+        assert client.post(path).status_code == 302
+    assert status_of(client, "https://www.example.gov.tw/a") == "ask_gov"
+    assert client.popen_calls == []
+    _, html = page(client, status="fail")
+    assert "/retry/" not in html and "/allow-gov/" not in html

@@ -113,6 +113,16 @@ def index():
     )
 
 
+def spawn_ingest(*args):
+    """背景跑 ingest.py。stdin 接 /dev/null:flask 從終端機啟動時,子行程才不會繼承 tty
+    而停在 ask_gov 的 input() 等一個看不到的回答"""
+    subprocess.Popen(
+        [sys.executable, "ingest.py", "--db", str(Path(DB_FILE).resolve()), *args],
+        cwd=Path(__file__).parent, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
 @app.post("/add")
 def add():
     """收 URL 或我的最愛檔案 → 登記成 pending → 背景跑 ingest.py。
@@ -148,11 +158,7 @@ def add():
         return redirect(url_for("index", msg="請貼上網址或選擇書籤檔"))
 
     if added:
-        subprocess.Popen(
-            [sys.executable, "ingest.py", "--doc-model", doc_model,
-             "--tag-model", DEFAULT_TAG_MODEL],
-            cwd=Path(__file__).parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        spawn_ingest("--doc-model", doc_model, "--tag-model", DEFAULT_TAG_MODEL)
         return redirect(url_for("index", msg=f"已加入 {added} 筆,開始處理"))
     return redirect(url_for("index", msg="這些網址已經在庫裡了"))
 
@@ -173,6 +179,44 @@ def delete(rowid):
     if not n:
         abort(404)
     return redirect(url_for("index", status="fail", msg="已刪除 1 筆"))
+
+
+def requeue(rowid, cond, *flags):
+    """把一筆未成功的改回 pending,背景用 --url 重跑。
+    冪等:只有「這次真的從失敗改成 pending」的那個請求會開行程;連按時後面幾次看到已是
+    pending 就直接回去,不會多開。就算多開了,ingest 的 flock 也會讓它們排隊,而且 --url
+    只挑 status != 'ok' 的,前一個做成功後面的就沒事做 —— 但前一個又失敗的話會再打一次模型,
+    所以入口這層還是要擋"""
+    if READONLY:
+        return redirect(url_for("index", msg="雲端版唯讀,不能重新處理"))
+    conn = connect(DB_FILE)
+    try:
+        # 狀態條件放在 UPDATE 的 WHERE:同時進來的請求只有一個改得到,不會兩個都開行程
+        n = conn.execute(f"UPDATE articles SET status = 'pending', reason = '' "
+                         f"WHERE rowid = ? AND {cond}", (rowid,)).rowcount
+        conn.commit()
+        row = conn.execute("SELECT url, status FROM articles WHERE rowid = ?", (rowid,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        abort(404)
+    if n:
+        spawn_ingest("--url", row["url"], *flags)
+        return redirect(url_for("index", status="fail", msg="已重新排入處理"))
+    if row["status"] == "pending":      # 連按:前一次已經排進去了
+        return redirect(url_for("index", status="fail", msg="這筆已經在處理中"))
+    abort(409)                          # ok 的不重試;非 ask_gov 不能走 allow-gov
+
+
+@app.post("/retry/<int:rowid>")
+def retry(rowid):
+    return requeue(rowid, "status NOT IN ('ok', 'pending')")
+
+
+@app.post("/allow-gov/<int:rowid>")
+def allow_gov(rowid):
+    """只收 ask_gov:這個旗標會略過政府網站的確認,不能拿來對任意一筆開後門"""
+    return requeue(rowid, "status = 'ask_gov'", "--allow-gov")
 
 
 @app.route("/a/<int:rowid>")

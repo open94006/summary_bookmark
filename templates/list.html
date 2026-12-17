@@ -23,7 +23,8 @@
   .card:has(h2 a:focus-visible) { outline: 2px solid var(--accent); outline-offset: 4px; }
   .card .tags { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: .3rem; }
   .card .warn { font-size: .85rem; color: var(--accent); margin: 0; }
-  .card .del { position: relative; z-index: 1; margin: 0; }
+  .card .acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: .4rem; }
+  .card .del { margin: 0; }
   .card .del button { font-size: .85rem; background: none; border: 1px solid currentColor;
                       color: var(--ink); cursor: pointer; }
   .card .del button:hover { color: var(--accent); }
@@ -175,10 +176,20 @@
     <h2><a href="/a/{{ a.rowid }}">{{ a.title }}</a></h2>
     {% if a.status != 'ok' %}<p class="warn">⚠ {{ a.reason }}</p>{% endif %}
     {% if not readonly and a.status not in ('ok', 'pending') %}
-      <form class="del" method="post" action="/delete/{{ a.rowid }}"
-            onsubmit="return confirm('確定刪除這筆?刪除後無法復原。')">
-        <button aria-label="刪除 {{ a.title }}">刪除</button>
-      </form>
+      <div class="acts">
+        {% if a.status == 'ask_gov' %}
+        <form class="del" method="post" action="/allow-gov/{{ a.rowid }}">
+          <button aria-label="處理政府網站 {{ a.title }}">處理</button>
+        </form>
+        {% endif %}
+        <form class="del" method="post" action="/retry/{{ a.rowid }}">
+          <button aria-label="重試 {{ a.title }}">重試</button>
+        </form>
+        <form class="del" method="post" action="/delete/{{ a.rowid }}"
+              onsubmit="return confirm('確定刪除這筆?刪除後無法復原。')">
+          <button aria-label="刪除 {{ a.title }}">刪除</button>
+        </form>
+      </div>
     {% endif %}
     {% if a.tags and a.tags != '[]' %}
       <div class="tags">
