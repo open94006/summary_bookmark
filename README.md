@@ -25,6 +25,9 @@ bookmarks.html → trafilatura 擷取正文 → Ollama 產生知識文檔＋分�
 | `bookmarks.html` | 預設輸入的書籤檔（瀏覽器匯出的 HTML） |
 | `kb.db` | SQLite 資料庫，只有一張 `articles` 表 |
 | `Dockerfile` | 部署到 Cloud Run 用的唯讀版 |
+| `v1/bookmarks.py` | 第一版腳本，只留檔參考，現行流程不會用到 |
+
+`v1/bookmarks.py` 是改寫前的第一版：用 requests 抓網頁、呼叫一次模型，把結果輸出成一份 Markdown 檔，沒有資料庫、分類和網站。現在的 `ingest.py` 是由它改寫而來。
 
 ## 安裝
 
