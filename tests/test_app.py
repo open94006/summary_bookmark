@@ -1,4 +1,4 @@
-"""app.py 路由測試:暫存 DB + Flask test client,背景子行程 mock 掉"""
+"""app.py 路由測試：暫存 DB + Flask test client，背景子行程 mock 掉"""
 
 import json
 
@@ -33,7 +33,7 @@ def client(tmp_path, monkeypatch):
     return c
 
 
-def page(c, path="/", **query):
+def page(c, path="/library", **query):
     r = c.get(path, query_string=query)
     return r.status_code, r.get_data(as_text=True)
 
@@ -63,15 +63,34 @@ def test_index_lists_only_ok(client):
     assert "壞掉的連結" not in html
 
 
-@pytest.mark.parametrize("query, shown, hidden", [
-    ({"q": "Slowloris"}, "Slowloris 防禦", "CSS Grid 入門"),
-    ({"category": "前端"}, "CSS Grid 入門", "Slowloris 防禦"),
-    ({"tag": "C#"}, "Slowloris 防禦", "CSS Grid 入門"),
-    ({"model": "taide-2602"}, "CSS Grid 入門", "Slowloris 防禦"),
+@pytest.mark.parametrize("q, shown, hidden", [
+    ("Slowloris", "Slowloris 防禦", "CSS Grid 入門"),
+    ("ex.com/grid", "CSS Grid 入門", "Slowloris 防禦"),     # 網址也搜得到
+    ("Grid 版面", "CSS Grid 入門", "Slowloris 防禦"),       # 描述（知識文檔）也搜得到
 ])
-def test_index_filters(client, query, shown, hidden):
-    _, html = page(client, **query)
+def test_index_search(client, q, shown, hidden):
+    _, html = page(client, q=q)
     assert shown in html and hidden not in html
+
+
+def test_records_show_title_description_date(client):
+    soup = BeautifulSoup(page(client)[1], "html.parser")
+    rec = soup.find("a", string="Slowloris 防禦").find_parent("li")
+    assert rec.a["href"] == "https://ex.com/slowloris"        # 標題直接連到原網頁
+    assert rec.find("p", class_="desc").get_text() == "講 Slowloris"   # 跳過小標題，取第一段
+    assert rec.time["datetime"] == "1970-01-01"
+    assert "C#" not in rec.get_text() and "資安" not in rec.get_text()  # 只留三個欄位
+
+
+def test_description_is_escaped(client):
+    """描述來自模型讀外部網頁寫的文檔：被注入的 HTML 只能變成文字"""
+    conn = ingest.connect(client.db)
+    ingest.save(conn, {"title": "注入測試", "url": "https://ex.com/inject", "add_date": 3},
+                status="ok", doc='<img src=x onerror="alert(1)"> **重點**')
+    conn.close()
+    soup = BeautifulSoup(page(client)[1], "html.parser")
+    desc = soup.find("a", string="注入測試").find_parent("li").find("p", class_="desc")
+    assert desc.find("img") is None and desc.get_text() == '<img src=x onerror="alert(1)"> 重點'
 
 
 def test_fail_list(client):
@@ -86,24 +105,6 @@ def test_readonly_hides_fail_list(client, monkeypatch):
     assert "未成功" not in html
 
 
-# ---------- GET /a/<id> ----------
-
-def test_detail(client):
-    code, html = page(client, f"/a/{rowid(client, 'https://ex.com/slowloris')}")
-    assert code == 200
-    assert "<h2>背景</h2>" in html   # Markdown 有轉成 HTML
-
-
-def test_detail_404(client):
-    assert page(client, "/a/9999")[0] == 404
-
-
-def test_readonly_detail_hides_failed(client, monkeypatch):
-    monkeypatch.setattr(webapp, "READONLY", True)
-    assert page(client, f"/a/{rowid(client, 'https://ex.com/dead')}")[0] == 404
-    assert page(client, f"/a/{rowid(client, 'https://ex.com/slowloris')}")[0] == 200
-
-
 # ---------- POST /add ----------
 
 def test_add_url_seeds_and_spawns(client):
@@ -111,6 +112,9 @@ def test_add_url_seeds_and_spawns(client):
     assert r.status_code == 302
     assert count(client) == 4
     assert len(client.popen_calls) == 1 and "ingest.py" in client.popen_calls[0]
+    conn = ingest.connect(client.db)
+    assert conn.execute("SELECT add_date FROM articles WHERE url='https://ex.com/new'").fetchone()[0] > 0  # 建立時間
+    conn.close()
 
 
 def test_add_existing_url_does_not_spawn(client):
@@ -134,59 +138,6 @@ def test_add_readonly(client, monkeypatch):
     r = client.post("/add", data={"url": "https://ex.com/new"})
     assert r.status_code == 302
     assert count(client) == 3 and client.popen_calls == []
-
-
-# ---------- 詳情頁 HTML 消毒(BM-12) ----------
-
-def doc_section(c, doc):
-    conn = ingest.connect(c.db)
-    ingest.save(conn, {"title": "注入測試", "url": "https://ex.com/inject"}, status="ok", doc=doc)
-    conn.close()
-    _, html = page(c, f"/a/{rowid(c, 'https://ex.com/inject')}")
-    return html.split('<section class="doc">', 1)[1].split("</section>", 1)[0]
-
-
-@pytest.mark.parametrize("payload", [
-    "<script>alert(1)</script>",
-    '<img src=x onerror="alert(1)">',
-    '<a href="javascript:alert(1)">點我</a>',
-    "[點我](javascript:alert(1))",          # Markdown 自己產生的連結:靠 nh3 的 url_schemes 擋
-    "[點我](JaVaScRiPt:alert(1))",
-    '<iframe src="https://evil.example"></iframe>',
-    '<p style="position:fixed">x</p>',
-    '<svg onload="alert(1)"></svg>',
-])
-def test_detail_has_no_live_html(client, payload):
-    soup = BeautifulSoup(doc_section(client, f"## 背景\n\n{payload}\n\n正常內文"), "html.parser")
-    names = {t.name for t in soup.find_all(True)}
-    assert not names & {"script", "img", "iframe", "svg"}
-    for t in soup.find_all(True):
-        assert not any(a.startswith("on") for a in t.attrs), t
-        assert "style" not in t.attrs, t
-        assert not t.get("href", "").lower().startswith("javascript"), t
-
-
-def test_raw_html_shows_as_text(client):
-    # 真實案例:MDN CORS 那篇的文檔寫了「<form> 元素」,以前會變成真的 <form> 標籤
-    html = doc_section(client, "來自 HTML4.0 的 <form> 元素")
-    assert "&lt;form&gt; 元素" in html
-
-
-def test_detail_keeps_markdown(client):
-    doc = ("## 範例\n\n```python\nprint('<b>')\n```\n\n"
-           "| 參數 | 說明 |\n|:--|--:|\n| a | b |\n\n[文件](https://docs.python.org)")
-    html = doc_section(client, doc)
-    assert '<code class="language-python">' in html
-    assert "print('&lt;b&gt;')" in html              # 程式碼裡的角括號是文字,不是標籤
-    assert "<table>" in html and 'style="text-align:right"' in html   # nh3 會把 style 正規化
-    assert 'href="https://docs.python.org"' in html
-
-
-def test_tag_links_are_urlencoded(client):
-    _, html = page(client)
-    assert 'href="/?tag=C%23"' in html
-    _, html = page(client, f"/a/{rowid(client, 'https://ex.com/slowloris')}")
-    assert 'href="/?tag=C%23"' in html
 
 
 # ---------- POST /delete/<id> ----------
@@ -228,7 +179,7 @@ def test_delete_readonly(client, monkeypatch):
 def add_gov(c):
     conn = ingest.connect(c.db)
     ingest.save(conn, {"title": "政府公告", "url": "https://www.example.gov.tw/a"},
-                status="ask_gov", reason="台灣政府網站,待你確認")
+                status="ask_gov", reason="台灣政府網站，待你確認")
     conn.close()
     return rowid(c, "https://www.example.gov.tw/a")
 

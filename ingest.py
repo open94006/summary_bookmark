@@ -18,6 +18,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -31,13 +32,15 @@ from opencc import OpenCC
 BOOKMARKS_FILE = "bookmarks.html"
 DB_FILE = "kb.db"
 
-# 四顆模型全保留,用 --doc-model / --tag-model 切換。
+# 整理書籤可用的模型，用 --doc-model / --tag-model 切換。
 # max_chars 是餵給模型的正文上限,依該模型實際跑的硬體 context 調整。
 MODELS = {
     "taide-2602":                 {"max_chars": 12000, "num_ctx": 16384, "think": None},
     "Llama-3.1-TAIDE-LX-8B-Chat": {"max_chars":  6000, "num_ctx":  8192, "think": None},
     "qwen3:4b":                   {"max_chars":  6000, "num_ctx":  8192, "think": False},
     "qwen2.5-coder:7b":           {"max_chars":  6000, "num_ctx":  8192, "think": None},
+    "gemma4:12b":                 {"max_chars": 12000, "num_ctx": 16384, "think": False},
+    "granite4.1:8b":              {"max_chars": 12000, "num_ctx": 16384, "think": None},
 }
 DEFAULT_DOC_MODEL = "taide-2602"   # 長文:繁中品質優先
 DEFAULT_TAG_MODEL = "qwen3:4b"     # 短輸出:速度優先
@@ -50,6 +53,9 @@ CATEGORIES = ["資安", "前端", "後端", "網路與基礎建設",
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (bookmark-organizer)"}
 TAG_INPUT_CHARS = 2000       # 分類用不到全文,餵開頭就夠,省一半時間
+# 維基百科(MediaWiki)的註腳 <sup class="reference">[4]</sup> 抽成文字後跟聊天室的引用編號 [n] 一模一樣,
+# 模型會照抄成錯的來源編號 → 抽正文前先拿掉。只認這個 class,程式碼裡的 arr[0] 不受影響
+FOOTNOTE_RE = re.compile(r'<sup\b[^>]*\bclass="[^"]*\breference\b[^"]*"[^>]*>.*?</sup>', re.S)
 
 # 略過政策。key = 顯示用的理由,value = URL 內含即命中的片段。
 # 由上而下比對,先命中先贏 →「登入牆」那組路徑片段最泛用,故放最後
@@ -218,7 +224,7 @@ def fetch_content(url, allow_gov=False):
         return None, "fetch_fail", "下載失敗或逾時"
 
     raw = trafilatura.extract(
-        downloaded, output_format="json", with_metadata=True,
+        FOOTNOTE_RE.sub("", downloaded), output_format="json", with_metadata=True,
         include_comments=False, include_tables=True, favor_recall=True,
     )
     data = json.loads(raw) if raw else {}
@@ -232,6 +238,7 @@ def fetch_content(url, allow_gov=False):
         return None, "fetch_fail", f"取不到正文({len(text)} 字)"
 
     return {
+        "title": data.get("title") or "",
         "body": text,
         "author": data.get("author") or "",
         "published": data.get("date") or "",
@@ -453,6 +460,9 @@ def run(args):
             print(f"    略過:{reason}")
             save(conn, bm, status=status, reason=reason)
             continue
+        # 只用網址登記的(網站「加入」、--url)標題就是網址本身 → 換成網頁自己的標題
+        if (page_title := content.pop("title")) and bm["title"] == bm["url"]:
+            bm["title"] = page_title
 
         try:
             doc = gen_doc(args.doc_model, bm, content["body"])

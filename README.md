@@ -1,29 +1,40 @@
 # 書籤知識庫
 
-把瀏覽器匯出的書籤，用本機 AI 模型整理成可以搜尋的繁體中文知識庫。
+把網頁書籤變成可以對話的資料來源。全部在本機跑，用 Ollama 上的開源模型，不呼叫任何雲端 AI。
+
+網站分成兩塊：
+
+- **聊天室（`/`）**：每個對話是一個主題，丟進去的網址就是它的資料來源（類似 NotebookLM）。模型只根據這些網頁回答，句尾標出 [1]、[2]，點了就連回原文。
+- **書籤庫（`/library`）**：原本的功能，把瀏覽器匯出的書籤整理成知識文檔，可以搜尋、篩選。書籤庫裡的文章也能直接加進對話當來源。
 
 ```
-bookmarks.html → trafilatura 擷取正文 → Ollama 產生知識文檔＋分類標籤 → SQLite (kb.db) → Flask 網站瀏覽
+聊天室  網址 → trafilatura 擷取正文 → 切段 → qwen3-embedding 向量 → chat.db
+        提問 → 只在這個對話的來源裡找最相關的段落 → qwen3.5:9b 依段落回答並標註出處
+
+書籤庫  bookmarks.html → trafilatura 擷取正文 → Ollama 產生知識文檔＋分類標籤 → kb.db
 ```
 
-每筆書籤會產出：
+書籤庫的每筆書籤會產出：
 
 - 300 字以上的知識文檔
 - 3–5 條重點
 - 3 條延伸學習路線
 - 1 個分類（資安、前端、後端、網路與基礎建設、DevOps、AI與資料、工具與服務、其他）與 3–5 個標籤
 
-所有輸出都是台灣繁體中文：prompt 要求之外，再用 opencc（s2twp）轉一次。
+所有輸出都是台灣繁體中文：prompt 要求之外，再用 opencc（s2twp）轉一次，聊天室的回答也一樣。
 
 ## 檔案
 
 | 檔案 | 用途 |
 |---|---|
 | `ingest.py` | 整理程式：解析書籤、抓正文、呼叫模型、寫入資料庫 |
-| `app.py` | Flask 網站：列表、搜尋、篩選、詳情、新增網址 |
-| `templates/` | 網頁樣板（`list.html`、`detail.html`） |
+| `rag.py` | 聊天室的資料來源與回答：抓網頁、切段、embedding、檢索、串流回答 |
+| `app.py` | Flask 網站：聊天室的 `/api`、服務前端，以及書籤庫的列表、搜尋、新增網址 |
+| `web/` | 聊天室前端：Vite + React + [assistant-ui](https://www.assistant-ui.com/) |
+| `templates/` | 書籤庫的網頁樣板（`list.html`、`detail.html`） |
 | `bookmarks.html` | 預設輸入的書籤檔（瀏覽器匯出的 HTML） |
-| `kb.db` | SQLite 資料庫，只有一張 `articles` 表 |
+| `kb.db` | 書籤庫，只有一張 `articles` 表 |
+| `chat.db` | 對話、訊息、對話的來源、段落向量。私人資料，不進 git、不部署 |
 | `Dockerfile` | 部署到 Cloud Run 用的唯讀版 |
 | `tests/` | pytest 測試，`pytest` 執行 |
 | `v1/bookmarks.py` | 第一版腳本，只留檔參考，現行流程不會用到 |
@@ -32,7 +43,7 @@ bookmarks.html → trafilatura 擷取正文 → Ollama 產生知識文檔＋分�
 
 ## 安裝
 
-需要 Python 3.12 以上。要整理新書籤的話，還需要 [Ollama](https://ollama.com)。
+需要 Python 3.12 以上、[Ollama](https://ollama.com)，聊天室的前端還需要 Node.js 22 與 pnpm。
 
 ```bash
 python3 -m venv .venv
@@ -49,6 +60,76 @@ pip install -r requirements.txt
 | `Llama-3.1-TAIDE-LX-8B-Chat`、`qwen2.5-coder:7b` | 備選 |
 
 只想瀏覽現有的 `kb.db` 的話，不需要 Ollama。
+
+## 聊天室
+
+### 第一次啟動
+
+```bash
+ollama pull qwen3.5:9b                # 聊天模型，6.6 GB
+ollama pull qwen3-embedding:0.6b      # 檢索用的 embedding 模型，0.64 GB
+cd web && pnpm install && pnpm build && cd ..
+flask --app app run --port 5050
+```
+
+打開 http://localhost:5050 。之後只要 `flask --app app run --port 5050`；改了 `web/` 才要重新 `pnpm build`。
+
+### 怎麼用
+
+- **左欄是對話清單**：一個對話就是一個主題，可以重新命名、刪除。
+- **右欄是這個對話的資料來源**：貼上網址（一次貼好幾個也可以），或按「從書籤庫加入」挑已經整理過的書籤。編號就是回答裡 [1]、[2] 指的來源。
+- **在對話裡直接貼網址也會變成來源**：
+  - 只貼網址、不打字：整理那幾篇的重點。
+  - 網址加上問題（例如「https://… 這篇的重點是什麼」）：只在那篇裡找答案。
+  - 只打問題：在這個對話所有的來源裡找。
+- **輸入框左下角**有三個設定：
+  - **深入思考**：打開後模型會先推理再回答，品質較好但要多等幾十秒，推理過程收在回答上方的摺疊區塊。
+  - **模型**：切換回答用的模型，和深入思考一樣記在瀏覽器裡。
+  - **記憶**：寫下關於你的事（職稱、程度、偏好的回答方式），所有對話共用。每次回答前後端都會重讀記憶、放進 system prompt，改了下一題就生效；記憶只影響回答方式，不會被當成來源引用。
+- **指令**：在輸入框打「/」會跳出指令選單，也可以直接手打。指令只影響這一題，下一題就恢復正常。
+  - `/eli15 問題`：把你當成 15 歲來解釋，用白話和生活比喻，專有名詞先講清楚；只打 `/eli15` 會把上一個回答用這個方式重講。
+  - `/steps 問題`：整理成照著做的步驟，含前置條件、指令區塊、怎麼確認成功、常見錯誤。
+  - `/code 問題`：直接給可執行的程式碼範例，附執行方式與預期輸出。
+  - `/quiz`：出 3–5 題選擇題，解答放最後；對話有來源時，只打 `/quiz` 就會根據來源出題。
+  - 新增指令只要改 `rag.py` 的 `COMMANDS`，前端選單會自動出現。
+- **手機**：畫面寬度不到 1024px 時，對話清單和資料來源會收成左右抽屜，用上方的「☰」和「來源」打開；點遮罩、按 Esc 或選了對話都會收起來。
+
+網頁抓取沿用書籤庫的規則：社群、購物、金流、登入牆這些網站一樣會被略過，來源旁會顯示原因。政府網站不再逐筆詢問，因為是你親手貼的網址。
+
+### 模型（以 M2 Pro 16GB 為準）
+
+| 模型 | 大小 | 用途 | 說明 |
+|---|---|---|---|
+| `qwen3.5:9b` | 6.6 GB | 預設聊天模型 | 最快、最守來源，引用標得最穩 |
+| `gemma4:12b` | 8.0 GB | 聊天 | 結構最完整（小標、條列、引用），支援深入思考；速度約慢三成 |
+| `granite4.1:8b` | 5.3 GB | 聊天 | 寫得最詳細，但常漏標引用；中文分詞較耗 token，同一題 prompt 多約六成 |
+| `taide-2602` | 8.2 GB | 聊天、整理書籤 | Gemma 3 TAIDE 12B，台灣用語最自然，回答較短；不支援深入思考 |
+| `qwen3-embedding:0.6b` | 0.64 GB | 檢索 | 中文檢索分數高（C-MTEB 66.3），中文提問也找得到英文網頁的段落 |
+
+聊天室選單只列上面四個聊天模型（`rag.py` 的 `CHAT_MODELS`，沒裝的不會出現）。不支援推理的模型，「深入思考」會自動停用。
+
+實測（M2 Pro 16GB、同一題同一個來源、context 12288、embedding 模型同時常駐、不開深入思考）：
+
+| 模型 | 讀 prompt | 生成 | 第一個字（含載入） | 記憶體 |
+|---|---|---|---|---|
+| `qwen3.5:9b` | 205 token/s | 19.7 token/s | 約 15 秒 | 6.6 GB，全在 GPU |
+| `gemma4:12b` | 126 token/s | 13.6 token/s | 約 25 秒 | 全在 GPU |
+| `granite4.1:8b` | 190 token/s | 19.4 token/s | 約 19 秒 | 7.2 GB，全在 GPU |
+| `taide-2602` | 137 token/s | 13.4 token/s | 約 19 秒 | 8.1 GB，全在 GPU |
+
+四個模型在 12288 的 context 下都能整個放進 GPU，所以都用同一個值。第一個字的時間有 5–11 秒是換模型時的載入，同一個模型連續問就沒有這段。
+
+換 embedding 模型（`rag.py` 的 `EMBED_MODEL`）不用手動處理，下次提問時會自動重建索引。
+
+### 前端開發
+
+```bash
+cd web && pnpm dev     # http://localhost:5173，/api 轉給 5050 的 Flask
+```
+
+`web/src/components/assistant-ui/` 是從 assistant-ui registry 複製進來的元件原始碼（`pnpm dlx shadcn@latest add @assistant-ui/thread` 這類指令加的），可以直接改；介面文字已經改成中文、加上引用連結與來源標籤。
+
+顏色、元件分層、深淺色與文案規則寫在 [`web/UI_GUIDE.md`](web/UI_GUIDE.md)，新增畫面前先看這份。色碼只寫在 `static/tokens.css`，聊天室與書籤庫共用。
 
 ## 整理書籤（ingest.py）
 
@@ -101,22 +182,22 @@ python ingest.py --doc-model qwen3:4b --tag-model qwen3:4b
 | `ask_gov` | 政府網站，等你確認 |
 | `ai_fail` | 模型產生失敗 |
 
-## 瀏覽網站（app.py）
+## 書籤庫（/library）
 
 ```bash
 flask --app app run --port 5050
 ```
 
-打開 http://localhost:5050 。macOS 的 AirPlay 接收器常佔用預設的 5000 埠，所以改用 5050。
+打開 http://localhost:5050/library 。macOS 的 AirPlay 接收器常佔用預設的 5000 埠，所以改用 5050。
 
 網站的功能：
 
-- **首頁：** 列出所有已完成的文章，可依關鍵字搜尋（標題、正文、知識文檔、標籤）、依分類或模型篩選，點標籤也能篩選。
-- **未成功：** 點首頁的「未成功 N 篇」，可以看失敗或被略過的書籤和原因。
-- **新增：** 貼上網址，或上傳瀏覽器匯出的書籤檔，選好模型後按「加入處理」。網站會在背景跑 `ingest.py`，首頁會自動刷新顯示進度。這個功能需要本機的 Ollama 正在執行。
-- **詳情頁：** 顯示知識文檔、重點、延伸學習路線和原文連結。
+- **書籤紀錄：** 每筆只顯示標題（點了開原網頁）、描述（知識文檔的第一段）和建立時間，新的在前。搜尋框會比對標題、網址、正文和知識文檔。
+- **未成功：** 點上方的「未成功 N 筆」，可以看失敗或被略過的書籤和原因，並重試或刪除。
+- **新增：** 貼上網址，或上傳瀏覽器匯出的書籤檔。網站會在背景跑 `ingest.py`，列表會自動刷新顯示進度。這個功能需要本機的 Ollama 正在執行。
+- **深淺色：** 右上角切換，跟聊天室共用同一個設定。
 
-設定環境變數 `READONLY=1` 會關掉新增功能，雲端版就是用這個設定。
+設定環境變數 `READONLY=1` 會關掉新增功能和整個聊天室（`/` 直接轉到 `/library`，`/api` 一律 403），雲端版就是用這個設定。
 
 ## 測試
 
@@ -125,11 +206,11 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-測試不連網、不呼叫 Ollama：網路下載與模型回應都換成假的，資料庫用暫存檔，不會動到 `kb.db`。書籤檔用的是 `tests/fixtures/bookmarks.html`，不是你自己的 `bookmarks.html`。
+測試不連網、不呼叫 Ollama：網路下載、embedding 與模型回應都換成假的，資料庫用暫存檔，不會動到 `kb.db` 和 `chat.db`。前端的型別檢查是 `cd web && pnpm build`，CI 兩個都會跑。書籤檔用的是 `tests/fixtures/bookmarks.html`，不是你自己的 `bookmarks.html`。
 
 ## 部署到 Cloud Run（唯讀）
 
-`kb.db` 會直接包進映像檔，雲端版只能瀏覽、不能新增。要更新內容，就在本機整理完再重新部署一次：
+`kb.db` 會直接包進映像檔，雲端版只能瀏覽書籤庫、不能新增，也沒有聊天室（Cloud Run 上沒有 Ollama）。`chat.db` 和 `web/` 在 `.gcloudignore`、`.dockerignore` 裡，對話不會被上傳。要更新內容，就在本機整理完再重新部署一次：
 
 ```bash
 gcloud run deploy bookmark --source .

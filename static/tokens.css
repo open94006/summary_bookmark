@@ -1,0 +1,41 @@
+/* 設計 tokens:聊天室（web/）和書籤庫（templates/）共用的唯一來源。
+   色碼只准出現在這個檔案；其他地方一律用 var(--bm-…) 或 Tailwind 的語意色（bg-background、text-muted-foreground…）。
+   全部加 --bm- 前綴：shadcn 也有 --accent、--muted，同名會互相蓋掉。
+   用法與規則見 web/UI_GUIDE.md。深色模式 = <html class="dark">，由頁面開頭那段小 script 決定。
+
+   對比（WCAG 2.1，文字要 4.5、圖示與邊框要 3）:
+     淺色 ink/paper 15.4、muted/paper 5.2、accent-ink/paper 5.5、danger/paper 6.0、ink 放在 accent 上 4.9
+     深色 ink/paper 14.1、muted/paper 6.5、accent-ink/paper 8.8、danger/paper 6.3、paper 放在 accent 上 7.3
+   accent 在淺色只有 3.1:只能當底色、邊框、焦點框，文字要用 accent-ink。 */
+
+:root {
+  --bm-paper: #f7f5ef;        /* 頁面底色：米白 */
+  --bm-surface: #fffdf9;      /* 浮起來的面：輸入框、卡片、對話框 */
+  --bm-ink: #1f1d1a;          /* 主要文字、主要按鈕 */
+  --bm-muted: #6b665e;        /* 次要文字 */
+  --bm-line: #1f1d1a1f;       /* 邊框、分隔線 */
+  --bm-wash: #1f1d1a0d;       /* 淡底：hover、標籤、程式碼 */
+  --bm-accent: #d66c5b;       /* 品牌色：珊瑚紅 */
+  --bm-on-accent: #1f1d1a;    /* 放在 accent 底上的字 */
+  --bm-accent-ink: #a8432f;   /* accent 色的文字（連結、引用編號） */
+  --bm-danger: #b42318;
+
+  --bm-font: "Geist Variable", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --bm-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --bm-radius: 0.75rem;
+  color-scheme: light;
+}
+
+:root.dark {
+  --bm-paper: #1a1917;
+  --bm-surface: #23211e;
+  --bm-ink: #ebe6dc;
+  --bm-muted: #a39d92;
+  --bm-line: #ebe6dc24;
+  --bm-wash: #ebe6dc12;
+  --bm-accent: #e8907f;
+  --bm-on-accent: #1a1917;
+  --bm-accent-ink: #f0a594;
+  --bm-danger: #f97066;
+  color-scheme: dark;
+}

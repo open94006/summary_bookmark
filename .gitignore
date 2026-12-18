@@ -4,5 +4,5 @@ __pycache__/
 .DS_Store
 PLAYGROUND.md
 graphify-out/
-fonts-src/
 kb.db.lock
+chat.db

@@ -4,5 +4,3 @@ opencc-python-reimplemented
 beautifulsoup4
 lxml
 flask
-markdown
-nh3

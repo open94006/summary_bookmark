@@ -1,65 +1,35 @@
 <!doctype html>
+<html lang="zh-Hant-TW">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+{# 深淺色：記住的選擇優先，沒選過就跟系統。放最前面，畫面才不會先閃一下白底（跟 web/index.html 同一段） #}
+<script>document.documentElement.classList.toggle("dark", (localStorage.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark")</script>
 {% block head %}{% endblock %}
-<title>{% block title %}書籤知識庫{% endblock %}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
-<link rel="preload" href="{{ url_for('static', filename='fonts/swei-sugar.woff2') }}" as="font" type="font/woff2" crossorigin>
+<title>{% block title %}書籤庫{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='tokens.css') }}">
 <style>
-  /* 字型(BM-2):選 A「Web font」,但標題字自己精簡
-     - 標題:獅尾加糖宋體(github.com/max32002/swei-sugar,OFL 1.1)。宋體的襯線大標是範本編輯感的來源,
-       這套筆畫收尾較圓,大字級不生硬。原檔整包 7.6 MB、沒有切片,所以用 subset_font.py
-       只留站上標題用到的字(幾十 KB);缺字時逐字退回系統宋體。
-     - 內文與小字:Noto Sans TC,走 Google Fonts(依 unicode-range 自動切片,只下載用到的字)。
-       中文襯線字在小字級可讀性較差,所以內文不用宋體。
-     - 兩者都 font-display: swap:字型還沒到就先用系統字型顯示,離線時也看得到字。 */
-  @font-face {
-    font-family: "Swei Sugar";
-    src: url("{{ url_for('static', filename='fonts/swei-sugar.woff2') }}") format("woff2");
-    font-weight: 400 700;
-    font-display: swap;
-  }
-  /* 設計 tokens:色碼只准出現在這裡,子樣板一律用 var(--…)。
-     深色模式(BM-7)只在下面的 @media 覆寫變數,子樣板不用改。
-     ponytail: 只跟系統 prefers-color-scheme,不做手動切換鈕 —— 單人知識庫,系統設定就是使用者偏好;
-               有人要求在網站內切換時,再加 [data-theme] 與一個 localStorage 開關。
-     對比(WCAG):淺色 ink/paper 15.4、muted 5.2、accent 3.1、ink/accent 4.9;
-                深色 ink/paper 14.1、muted 6.5、accent 7.3、on-accent/accent 7.3 */
-  :root {
-    --paper: #f7f5ef;     /* 米白底 */
-    --ink: #1f1d1a;       /* 墨色字 */
-    --muted: #6b665e;     /* 次要文字 */
-    --accent: #d66c5b;    /* 珊瑚紅(原 #d9705f 對米白只有 2.99:1,調深一點過 3:1) */
-    --on-accent: #1f1d1a; /* 放在珊瑚底上的字 */
-    --line: #1f1d1a26;    /* 細線 */
-    --wash: #1f1d1a0d;    /* 淡底(code、訊息、進度條軌道) */
-    --serif: "Swei Sugar", "Songti TC", "Noto Serif TC", "PMingLiU", serif;
-    --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
-    --gap: 1rem;
-    --wide: 900px;
-    --narrow: 780px;
-    color-scheme: light dark;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --paper: #1a1917;
-      --ink: #ebe6dc;
-      --muted: #a39d92;
-      --accent: #e8907f;     /* 深底上調亮,維持對比 */
-      --on-accent: #1a1917;
-      --line: #ebe6dc29;
-      --wash: #ebe6dc12;
-    }
-  }
-  body { font: 16px/1.7 var(--sans); background: var(--paper); color: var(--ink);
-         max-width: var(--wide); margin: 0 auto; padding: 1.5rem; }
-  a { color: inherit; }
-  h1, h2 { font-family: var(--serif); font-weight: 400; }
-  .meta { font-size: .85rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: .5rem; }
-  .tag { font-size: .8rem; border: 1px solid var(--line); border-radius: 999px;
-         padding: .1rem .6rem; text-decoration: none; }
+  /* 只用 tokens.css 的變數，規則見 web/UI_GUIDE.md */
+  body { font: 15px/1.7 var(--bm-font); background: var(--bm-paper); color: var(--bm-ink); margin: 0;
+         -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 46rem; margin: 0 auto; padding: 1.25rem 1.25rem 4rem; }
+  a { color: inherit; text-underline-offset: .25em; }
+  :focus-visible { outline: 2px solid var(--bm-accent); outline-offset: 2px; }
+  input, button { font: inherit; color: inherit; }
+  input { min-width: 0; padding: .45rem .75rem; border: 1px solid var(--bm-line); border-radius: calc(var(--bm-radius) * .8);
+          background: var(--bm-surface); }
+  input:focus-visible { outline: 2px solid var(--bm-accent); outline-offset: 0; border-color: transparent; }
+  .btn { display: inline-flex; align-items: center; gap: .35rem; padding: .45rem .9rem; border-radius: calc(var(--bm-radius) * .8);
+         border: 1px solid var(--bm-line); background: var(--bm-surface); cursor: pointer; white-space: nowrap; font-size: .875rem; }
+  .btn:hover { background: var(--bm-wash); }
+  .btn.primary { background: var(--bm-ink); color: var(--bm-paper); border-color: var(--bm-ink); }
+  .btn.primary:hover { opacity: .85; }
+  .btn.icon { padding: .45rem; color: var(--bm-muted); }
+  .btn.icon:hover { color: var(--bm-ink); }
+  a.btn { text-decoration: none; }
+  .btn.sm { padding: .2rem .65rem; font-size: .8rem; }
+  .muted { color: var(--bm-muted); }
+  /* 深淺色切換鈕：淺色時顯示月亮、深色時顯示太陽 */
+  .dark .i-moon, :root:not(.dark) .i-sun { display: none; }
   {% block style %}{% endblock %}
 </style>
-{% block content %}{% endblock %}
+<div class="wrap">{% block content %}{% endblock %}</div>
