@@ -10,7 +10,7 @@
 
 ```
 聊天室  網址 → trafilatura 擷取正文 → 切段 → qwen3-embedding 向量 → chat.db
-        提問 → 只在這個對話的來源裡找最相關的段落 → qwen3.5:9b 依段落回答並標註出處
+        提問 → 只在這個對話的來源裡，用向量＋關鍵字（FTS5）找最相關的段落 → qwen3.5:9b 依段落回答並標註出處
 
 書籤庫  bookmarks.html → trafilatura 擷取正文 → Ollama 產生知識文檔＋分類標籤 → kb.db
 ```
@@ -31,6 +31,7 @@
 | `ingest.py` | 整理程式：解析書籤、抓正文、呼叫模型、寫入資料庫 |
 | `rag.py` | 聊天室的資料來源與回答：抓網頁、切段、embedding、檢索、串流回答 |
 | `app.py` | Flask 網站：聊天室的 `/api`、服務前端，以及書籤庫的列表、搜尋、新增網址 |
+| `mcp_server.py` | 唯讀 MCP server，讓 Claude Code 這類 MCP client 查書籤庫，見「給其他 AI 工具用（MCP）」 |
 | `web/` | 聊天室前端：Vite + React + [assistant-ui](https://www.assistant-ui.com/) |
 | `templates/` | 書籤庫的網頁樣板（`list.html`、`detail.html`） |
 | `bookmarks.html` | 預設輸入的書籤檔（瀏覽器匯出的 HTML） |
@@ -38,6 +39,7 @@
 | `chat.db` | 對話、訊息、對話的來源、段落向量。私人資料，不進 git、不部署 |
 | `Dockerfile` | 部署到 Cloud Run 用的唯讀版 |
 | `tests/` | pytest 測試，`pytest` 執行 |
+| `eval/` | 聊天室檢索的評測集與腳本，見「檢索評測」 |
 | `v1/bookmarks.py` | 第一版腳本，只留檔參考，現行流程不會用到 |
 
 `v1/bookmarks.py` 是改寫前的第一版：用 requests 抓網頁、呼叫一次模型，把結果輸出成一份 Markdown 檔，沒有資料庫、分類和網站。現在的 `ingest.py` 是由它改寫而來。
@@ -208,6 +210,24 @@ flask --app app run --port 5050
 
 設定環境變數 `READONLY=1` 會關掉新增功能和整個聊天室（`/` 直接轉到 `/library`，`/api` 一律 403），雲端版就是用這個設定。
 
+## 給其他 AI 工具用（MCP）
+
+`mcp_server.py` 把書籤庫開放成 MCP server，Claude Code、Jan、LM Studio 這些支援 MCP 的工具都能直接查你的書籤：
+
+```bash
+pip install -r requirements.txt     # 含官方 MCP Python SDK（mcp 2.x）
+claude mcp add bookmark -- "$PWD/.venv/bin/python" "$PWD/mcp_server.py"
+```
+
+其他工具在它們的 MCP 設定裡填同一條指令即可：command 是 `.venv/bin/python` 的完整路徑，args 是 `mcp_server.py` 的完整路徑。走 stdio，由工具把它當子行程啟動，不開任何網路埠。
+
+| 工具 | 做什麼 |
+|---|---|
+| `search_bookmarks(query, limit=10)` | 空白分隔多個關鍵字，每個都要出現；比對標題、網址、標籤、分類、知識文檔與原文，回傳網址、標題、分類、標籤 |
+| `get_article(url)` | 回傳一篇的知識文檔、重點與延伸學習 |
+
+只會讀 `kb.db` 裡整理完成（`ok`）的文章，而且用唯讀模式開檔，寫入會直接失敗；對話與記憶所在的 `chat.db` 完全不碰。
+
 ## 測試
 
 ```bash
@@ -216,6 +236,46 @@ pytest
 ```
 
 測試不連網、不呼叫 Ollama：網路下載、embedding 與模型回應都換成假的，資料庫用暫存檔，不會動到 `kb.db` 和 `chat.db`。前端的型別檢查是 `cd web && pnpm build`，CI 兩個都會跑。書籤檔用的是 `tests/fixtures/bookmarks.html`，不是你自己的 `bookmarks.html`。
+
+### 檢索評測
+
+pytest 只驗證程式邏輯，找得準不準要另外量。改了 `rag.py` 的 embedding 模型、`CHUNK_CHARS` 或 `retrieve()` 之後跑一次，跟下面的基準比：
+
+```bash
+python eval/rag_eval.py     # 要本機 Ollama 開著，約 10 秒
+```
+
+- `eval/sources/`：8 篇固定的技術文章正文（中英混合，含錯誤碼、指令、版本號），第一行是標題。
+- `eval/golden.jsonl`：25 題標準答案，每題指定應該命中的來源，以及正確段落一定會出現的字串（`must_contain`）。分成三種題型：`keyword`（問錯誤碼、參數名）、`paraphrase`（換句話說、不用原文的詞）、`cross_lang`（中文問英文文章，或反過來）。
+- 腳本用暫存資料庫建索引、逐題檢索，印出各題型的 recall@1／@3／@6 與 MRR@6，最後列出沒找到的題目和實際排前三名的段落。不進 CI，因為要真的 embedding 模型。
+
+目前的分數（`qwen3-embedding:0.6b`、`CHUNK_CHARS 800`，8 個來源共 28 段），只列 recall@1／MRR@6：
+
+| 題型 | 題數 | 純向量 | 混合檢索（現行） | 混合，中文切成 3 字一組 |
+|---|---|---|---|---|
+| cross_lang | 9 | 1.00／1.00 | 1.00／1.00 | 0.78／0.83 |
+| keyword | 8 | 0.62／0.79 | **0.88／0.94** | 0.88／0.94 |
+| paraphrase | 8 | 0.50／0.73 | 0.50／0.73 | 0.50／0.73 |
+| 全部 | 25 | 0.72／0.85 | **0.80／0.89** | 0.72／0.83 |
+
+混合檢索把問錯誤碼、參數名的題目從 0.62 拉到 0.88，其他題型沒有變差。中文切成 3 字一組會讓「是什麼」這類常見組合到處命中，反而把中文問英文的題目擠下去，所以中文整段當一個詞。
+
+來源只有 28 段，取 6 段幾乎一定命中，所以 recall@6 沒有鑑別度，比較時看 recall@1 和 MRR。新增題目時，`must_contain` 要挑正確段落獨有的字串；腳本會先檢查每題的 `must_contain` 真的出現在該來源的段落裡，對不上就直接停下來。
+
+#### 回答的引用
+
+找到對的段落，不代表模型會標對出處。加上 `--answer` 會讓聊天模型逐題回答（8 篇來源掛在同一個對話上，編號照檔名排序），再解析回答裡的 [n]：
+
+```bash
+python eval/rag_eval.py --answer --model qwen3.5:9b                    # 25 題約 7 分鐘
+python eval/rag_eval.py --answer --models qwen3.5:9b,gemma4:12b --limit 5   # 多個模型並列，先跑前 5 題
+```
+
+- **引用率**：回答裡有標任何 [n] 的比例。
+- **引用正確率**：有標到題目指定的那個來源的比例。
+- **平均秒數**：從送出到回答完的時間。開始前會先把模型載進記憶體，不含載入時間。
+
+最後會列出每個模型沒標到正確來源的題目。目前 `qwen3.5:9b`（不開深入思考）25 題的引用率、引用正確率都是 1.00，平均 15.6 秒。
 
 ## 部署到 Cloud Run（唯讀）
 

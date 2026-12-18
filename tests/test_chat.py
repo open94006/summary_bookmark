@@ -321,3 +321,95 @@ def test_bare_quiz_works_with_sources_only(client):
     client.post(f"/api/threads/{tid}/sources", json={"url": "https://ex.com/docker"})
     ask(client, tid, "/quiz")
     assert "出題" in client.prompts[0][-1]["content"]
+
+
+# ---------- 關鍵字索引（FTS5 trigram） ----------
+
+def _fts_count(conn, url=None):
+    sql, args = "SELECT count(*) FROM chat.chunks_fts", ()
+    if url:
+        sql, args = sql + " WHERE url = ?", (url,)
+    return conn.execute(sql, args).fetchone()[0]
+
+
+def _add_indexed(conn, url, body):
+    conn.execute("INSERT INTO chat.sources (url, title, body, status) VALUES (?, '測試', ?, 'ok')", (url, body))
+    rag.index(conn, url)
+
+
+def test_fts_follows_chunks_and_reindex_does_not_duplicate(client):
+    conn = rag.connect(webapp.DB_FILE, webapp.CHAT_DB_FILE)
+    assert _fts_count(conn) == 0
+    url = "https://ex.com/oom"
+    _add_indexed(conn, url, "Docker 容器被砍掉時 exit code 是 137。\n" * 200)
+    n = conn.execute("SELECT count(*) FROM chat.chunks WHERE url = ?", (url,)).fetchone()[0]
+    assert n > 1 and _fts_count(conn, url) == n
+    rag.index(conn, url)
+    assert _fts_count(conn, url) == n
+
+
+def test_fts_backfills_old_chat_db(client):
+    """加上索引前就存在的 chat.db:有段落、沒有 FTS 列 → connect() 補齊"""
+    conn = rag.connect(webapp.DB_FILE, webapp.CHAT_DB_FILE)
+    _add_indexed(conn, "https://ex.com/a", "第一篇。\n" * 300)
+    _add_indexed(conn, "https://ex.com/b", "第二篇。\n" * 300)
+    conn.execute("DELETE FROM chat.chunks_fts")
+    conn.commit()
+    conn.close()
+    conn = rag.connect(webapp.DB_FILE, webapp.CHAT_DB_FILE)
+    assert _fts_count(conn) == conn.execute("SELECT count(*) FROM chat.chunks").fetchone()[0] > 2
+    conn.close()
+    conn = rag.connect(webapp.DB_FILE, webapp.CHAT_DB_FILE)   # 再連一次不會補第二份
+    assert _fts_count(conn) == conn.execute("SELECT count(*) FROM chat.chunks").fetchone()[0]
+
+
+def test_fts_matches_error_codes_and_chinese_words(client):
+    conn = rag.connect(webapp.DB_FILE, webapp.CHAT_DB_FILE)
+    _add_indexed(conn, "https://ex.com/pg", "連線數爆掉時會看到 SQLSTATE 53300。\n要用 PgBouncer 當連線池。")
+    _add_indexed(conn, "https://ex.com/k8s", "Pod 狀態顯示 OOMKilled。\n容器編排工具會重啟它。")
+
+    def match(q):
+        return {r["url"] for r in conn.execute("SELECT url FROM chat.chunks_fts WHERE chunks_fts MATCH ?", (q,))}
+
+    assert match('"53300"') == {"https://ex.com/pg"}
+    assert match('"oomkilled"') == {"https://ex.com/k8s"}          # 不分大小寫
+    assert match('"容器編排"') == {"https://ex.com/k8s"}            # 句子中間的中文詞
+    assert match('"連線池"') == {"https://ex.com/pg"}
+
+
+# ---------- 混合檢索（向量 + 關鍵字，RRF） ----------
+
+def test_rrf_keeps_top_of_each_ranking():
+    a, b, c, d, e, f = ({"url": u, "idx": 0} for u in "abcdef")
+    top = rag.rrf([[a, b, c], [d, e, f]], k=2)
+    assert {r["url"] for r in top} == {"a", "d"}                  # 兩邊各自的第一名都進前 K
+    assert rag.rrf([[a, b], [b, a], [b]], k=1)[0]["url"] == "b"    # 多份排名都有的勝出
+
+
+def test_hybrid_finds_error_code_vector_misses(client):
+    """假 embedding 看不懂 53300(兩篇向量一樣)→ 靠關鍵字把正確的那篇排到第一"""
+    conn = rag.connect(webapp.DB_FILE, webapp.CHAT_DB_FILE)
+    _add_indexed(conn, "https://ex.com/other", "連線池的設定方式。")
+    _add_indexed(conn, "https://ex.com/pg", "連線數爆掉時會看到 SQLSTATE 53300。")
+    urls = ["https://ex.com/other", "https://ex.com/pg"]
+    assert rag._vector_ranked(conn, urls, "53300 是什麼")[0]["url"] == "https://ex.com/other"
+    assert rag.retrieve(conn, urls, "53300 是什麼", k=1)[0]["url"] == "https://ex.com/pg"
+
+
+@pytest.mark.parametrize("q", ['"53300', "NEAR(", "*", "a AND OR NOT", 'title:"x" -y', "(((", '""""'])
+def test_fts_special_characters_do_not_break_query(client, q):
+    conn = rag.connect(webapp.DB_FILE, webapp.CHAT_DB_FILE)
+    _add_indexed(conn, "https://ex.com/pg", "SQLSTATE 53300 NEAR AND")
+    assert rag.retrieve(conn, ["https://ex.com/pg"], q)               # 不報錯，而且有結果
+
+
+def test_short_chinese_falls_back_to_vector(client):
+    conn = rag.connect(webapp.DB_FILE, webapp.CHAT_DB_FILE)
+    _add_indexed(conn, "https://ex.com/cache", "快取要設定 Cache-Control。")
+    assert rag.fts_terms("快取？") == ""
+    assert [r["url"] for r in rag.retrieve(conn, ["https://ex.com/cache"], "快取？")] == ["https://ex.com/cache"]
+
+
+def test_fts_terms():
+    assert rag.fts_terms("exit code 137 代表什麼") == '"exit" OR "code" OR "137" OR "代表什麼"'
+    assert rag.fts_terms("max_prepared_statements 和 v1.21") == '"max_prepared_statements" OR "v1.21"'

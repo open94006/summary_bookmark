@@ -9,6 +9,7 @@ kb.db.bak
 v1/
 graphify-out/
 tests/
+eval/
 pytest.ini
 requirements-dev.txt
 # 對話是私人的、雲端版也沒有聊天室(沒有 Ollama)→ 對話資料庫與前端原始碼都不上傳

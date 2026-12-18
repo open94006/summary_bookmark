@@ -33,6 +33,8 @@ EMBED_MODEL = "qwen3-embedding:0.6b"
 QUERY_PREFIX = "Instruct: Given a question, retrieve passages from web pages that answer it\nQuery: "
 CHUNK_CHARS = 800      # 一段大約一個小節，夠完整又能塞好幾段進 context
 TOP_K = 6
+CANDIDATES = 20        # 混合檢索：向量與關鍵字各取前 20 名再合併
+RRF_K = 60             # RRF 的平滑常數，論文與各家實作的慣用值；越大名次差距的影響越小
 HISTORY = 6            # 只帶最近 6 則對話，控制 prompt 長度（M2 Pro 讀 prompt 約每秒幾百 token）
 NUM_CTX = 12288        # 不在 CHAT_MODELS 裡的模型用這個
 OPTIONS = {"temperature": 0.3, "num_thread": ingest.NUM_THREAD}
@@ -145,11 +147,17 @@ CREATE TABLE IF NOT EXISTS chat.thread_sources (
 CREATE TABLE IF NOT EXISTS chat.chunks (
   url TEXT NOT NULL, idx INTEGER NOT NULL, text TEXT NOT NULL, vec BLOB NOT NULL, model TEXT NOT NULL,
   PRIMARY KEY (url, idx));
+-- 關鍵字索引，跟 chunks 一對一，由 index() 同步寫入。trigram:中文沒有空白斷詞，unicode61 會把整句當成一個詞；
+-- trigram 把每 3 個字當一個詞，等於子字串搜尋（SQLite 3.34+ 內建，不用裝斷詞套件）
+CREATE VIRTUAL TABLE IF NOT EXISTS chat.chunks_fts USING fts5(text, url UNINDEXED, idx UNINDEXED, tokenize='trigram');
 -- 長期記憶：關於使用者的事，跨對話共用，每次回答都放進 system prompt
 CREATE TABLE IF NOT EXISTS chat.memories (id INTEGER PRIMARY KEY, text TEXT NOT NULL, created_at TEXT);
 """
 
 # 只收 ASCII 網址字元：中文和全形標點（「，」「。」）一出現網址就結束
+# 關鍵字檢索的切詞：一段連續的中日韓文字，或一段英數詞（含 _ . - 這類參數名、版本號常用的字元）
+TERM_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]+"
+                     r"|[A-Za-z0-9_][A-Za-z0-9_.\-]*[A-Za-z0-9_]|[A-Za-z0-9_]")
 URL_RE = re.compile(r"https?://[\w\-.~:/?#\[\]@!$&'()*+,;=%]+", re.ASCII)
 TRAILING = ".,;:!?'\""
 # 串流時可以安全切開送出的地方：詞不會跨過這些字元
@@ -161,7 +169,20 @@ def connect(kb_file, chat_file):
     conn = ingest.connect(kb_file)
     conn.execute("ATTACH DATABASE ? AS chat", (str(chat_file),))
     conn.executescript(SCHEMA)
+    _backfill_fts(conn)
     return conn
+
+
+def _backfill_fts(conn):
+    """加上關鍵字索引之前建的 chat.db:段落有、索引是空的 → 補一次。
+    BEGIN IMMEDIATE 之後再檢查一次：兩個請求同時進來，只有一個會補，不會補兩份"""
+    if conn.execute("SELECT 1 FROM chat.chunks_fts LIMIT 1").fetchone() \
+            or not conn.execute("SELECT 1 FROM chat.chunks LIMIT 1").fetchone():
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    if not conn.execute("SELECT 1 FROM chat.chunks_fts LIMIT 1").fetchone():
+        conn.execute("INSERT INTO chat.chunks_fts (text, url, idx) SELECT text, url, idx FROM chat.chunks")
+    conn.commit()
 
 
 def now():
@@ -269,6 +290,11 @@ def index(conn, url):
     conn.executemany("INSERT INTO chat.chunks (url, idx, text, vec, model) VALUES (?, ?, ?, ?, ?)",
                      [(url, i, p, array("f", v).tobytes(), EMBED_MODEL)
                       for i, (p, v) in enumerate(zip(pieces, vecs))])
+    # 關鍵字索引跟著換，同一個 transaction:中途失敗兩邊一起回滾，不會對不上
+    # ponytail: trigram 查不到少於 3 個字的詞（例如「快取」），查詢端要自己退回純向量
+    conn.execute("DELETE FROM chat.chunks_fts WHERE url = ?", (url,))
+    conn.executemany("INSERT INTO chat.chunks_fts (text, url, idx) VALUES (?, ?, ?)",
+                     [(p, url, i) for i, p in enumerate(pieces)])
     conn.commit()
 
 
@@ -282,14 +308,49 @@ def _in(urls):
     return ",".join("?" * len(urls))
 
 
-def retrieve(conn, urls, query, k=TOP_K):
+def _vector_ranked(conn, urls, query):
     """向量都是單位長度 → 內積就是 cosine。
     ponytail: 純 Python 暴力比對。一個對話幾十個來源、上千塊都在百毫秒內；
               要拿整個書籤庫一起檢索時再換 sqlite-vec"""
     q = embed([QUERY_PREFIX + query])[0]
     rows = conn.execute(f"SELECT url, idx, text, vec FROM chat.chunks WHERE model = ? AND url IN ({_in(urls)})",
                         (EMBED_MODEL, *urls)).fetchall()
-    return sorted(rows, key=lambda r: -sum(map(operator.mul, q, _vec(r["vec"]))))[:k]
+    return sorted(rows, key=lambda r: -sum(map(operator.mul, q, _vec(r["vec"]))))[:CANDIDATES]
+
+
+def fts_terms(query):
+    """問題 → FTS5 查詢字串。TERM_RE 只留英數、_ . - 和中日韓文字，再把每個詞包成 "…" →
+    使用者打的 " * ( 根本進不來，NEAR、AND 也只是普通字，不會讓 FTS 語法報錯。
+    英數詞（錯誤碼、參數名）和一整段中文各當一個詞；少於 3 個字的 trigram 查不到，直接丟掉，
+    全部丟光就回傳空字串，呼叫端退回純向量。
+    中文刻意不切成每 3 字一組：試過，「是什麼」這種組合到處都命中，評測的 cross_lang MRR 從 1.00 掉到 0.83"""
+    terms = [t for t in TERM_RE.findall(query) if len(t) >= 3]
+    return " OR ".join(f'"{t}"' for t in dict.fromkeys(terms))
+
+
+def _keyword_ranked(conn, urls, query):
+    match = fts_terms(query)
+    if not match:
+        return []
+    return conn.execute(f"SELECT url, idx, text FROM chat.chunks_fts WHERE chunks_fts MATCH ? "
+                        f"AND url IN ({_in(urls)}) ORDER BY rank LIMIT ?", (match, *urls, CANDIDATES)).fetchall()
+
+
+def rrf(rankings, k):
+    """Reciprocal Rank Fusion:每份排名的第 r 名得 1/(RRF_K + r) 分，加總後取前 k。
+    只看名次不看分數 → cosine 和 bm25 不同尺度也不用調權重"""
+    score, row = {}, {}
+    for ranking in rankings:
+        for rank, r in enumerate(ranking, 1):
+            key = (r["url"], r["idx"])
+            score[key] = score.get(key, 0) + 1 / (RRF_K + rank)
+            row.setdefault(key, r)
+    return [row[key] for key in sorted(score, key=score.get, reverse=True)[:k]]
+
+
+def retrieve(conn, urls, query, k=TOP_K):
+    """混合檢索：向量（換句話說、跨語言）+ 關鍵字（錯誤碼、參數名、專有名詞）各取前 CANDIDATES 名，RRF 合併"""
+    return rrf([_vector_ranked(conn, urls, query), _keyword_ranked(conn, urls, query)], k)
 
 
 def first_chunks(conn, urls, k=TOP_K):
