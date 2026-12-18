@@ -69,7 +69,7 @@ function Layout() {
     <div className="flex h-dvh">
       <aside id="threads" tabIndex={-1} aria-label="對話清單" className={panel("threads")}>
         <div className="flex items-center justify-between gap-2 px-4 py-3">
-          <h1 className="font-semibold">書籤聊天室</h1>
+          <h1 className="font-semibold tracking-tight">BookMark<span className="text-brand">.</span></h1>
           <div className="flex items-center gap-1">
             {/* 換頁用 <a>，套按鈕外觀即可（見 UI_GUIDE.md「元件怎麼選」） */}
             <a href="/library" aria-label="前往書籤庫" title="前往書籤庫" className={buttonVariants({ variant: "ghost", size: "icon-sm" })}>

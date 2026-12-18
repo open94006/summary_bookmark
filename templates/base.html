@@ -5,7 +5,7 @@
 {# 深淺色：記住的選擇優先，沒選過就跟系統。放最前面，畫面才不會先閃一下白底（跟 web/index.html 同一段） #}
 <script>document.documentElement.classList.toggle("dark", (localStorage.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark")</script>
 {% block head %}{% endblock %}
-<title>{% block title %}書籤庫{% endblock %}</title>
+<title>{% block title %}書籤庫 · BookMark.{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='tokens.css') }}">
 <style>
   /* 只用 tokens.css 的變數，規則見 web/UI_GUIDE.md */

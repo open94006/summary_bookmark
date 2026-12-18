@@ -1,5 +1,6 @@
-# 書籤知識庫
+# BookMark.
 
+書籤知識庫。
 把網頁書籤變成可以對話的資料來源。全部在本機跑，用 Ollama 上的開源模型，不呼叫任何雲端 AI。
 
 網站分成兩塊：
@@ -120,6 +121,14 @@ flask --app app run --port 5050
 四個模型在 12288 的 context 下都能整個放進 GPU，所以都用同一個值。第一個字的時間有 5–11 秒是換模型時的載入，同一個模型連續問就沒有這段。
 
 換 embedding 模型（`rag.py` 的 `EMBED_MODEL`）不用手動處理，下次提問時會自動重建索引。
+
+### Mac App
+
+```bash
+sh mac/build.sh     # 打包成 ~/Applications/BookMark.app
+```
+
+只用 macOS 內建的 swiftc、sips、iconutil，不用另外安裝東西。App 打開時會自己用 `.venv` 啟動後端（已經有 `flask run` 開著就直接用），Ollama 沒開會叫它起來，關閉 App 時只停掉自己啟動的後端。外部連結交給預設瀏覽器開。後端的紀錄檔在 `~/Library/Logs/BookMark.log`。專案資料夾的路徑是打包時寫進去的，搬動資料夾或改了 `web/` 之後要重新打包（改 `web/` 要先 `pnpm build`）。
 
 ### 前端開發
 
