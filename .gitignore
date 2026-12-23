@@ -1,9 +1,9 @@
 .venv/
-kb.db
 __pycache__/
 .DS_Store
+.env*
+*.db*
 PLAYGROUND.md
 graphify-out/
-kb.db.lock
-chat.db
+.archify/
 mac/build/
