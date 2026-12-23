@@ -1,4 +1,4 @@
-// 把回答裡的 Markdown 結構排成版型：並列清單 → 卡片、編號清單 → 步驟、「解答」→ 收合。
+// 把回答裡的 Markdown 結構排成版型：並列清單 → 卡片、編號清單 → 步驟、「解答」→ 收合、測驗選項 → 各自一行。
 // 這裡只改結構並標上 data-layout，外觀在 markdown-text.tsx。引言（提示框）不用改結構，也在那裡。
 // 模型照寫一般 Markdown，不必學新格式：本機小模型寫 JSON 或 HTML 常出錯，網頁內容也可能誘導它寫出惡意 HTML
 
@@ -67,6 +67,28 @@ function flattenQuotes(n: Node) {
   n.children?.forEach(flattenQuotes);
 }
 
+// 選項開頭：A. 、(A) 、A) 、A、。句點後面要有空白，才不會把 A.B 這種名稱當成選項
+const OPTION = String.raw`(?:[(（][A-H][)）]|[A-H](?:[)）、]|[.．](?:\s|$)))`;
+const OPTION_START = new RegExp(`^${OPTION}`);
+const OPTION_LINE = new RegExp(String.raw`\n[ \t]*(?=${OPTION})`);
+
+/** 測驗選項各自一行。模型有換行，但 Markdown 把單一換行當空白，A 到 D 會接成一段
+ *  ponytail: 只認行首的選項，模型真的寫在同一行就不拆，免得誤拆一般句子 */
+function breakOptions(n: Node) {
+  if (!n.children || isTag(n, "pre", "code")) return;
+  n.children = n.children.flatMap((c, i, all) => {
+    if (c.type !== "text") return breakOptions(c), [c];
+    const parts = c.value!.split(OPTION_LINE);
+    // **A.** 這種粗體選項：換行在這段文字的結尾，選項在下一個節點
+    if (/\n[ \t]*$/.test(parts.at(-1)!) && isTag(all[i + 1], "strong", "em") && OPTION_START.test(textOf(all[i + 1]))) parts.push("");
+    const hasBreak = isTag(all[i - 1], "br") && !parts[0].trim();   // 前面已經有 <br> 就不再加
+    return parts.flatMap((value, k) => [
+      ...(k > (hasBreak ? 1 : 0) ? [{ type: "element", tagName: "br", properties: {}, children: [] }] : []),
+      { type: "text", value },
+    ]);
+  });
+}
+
 const level = (n: Node) => (n.type === "element" && /^h[1-6]$/.test(n.tagName!) ? Number(n.tagName![1]) : 0);
 const ANSWER = /^(參考)?(解答|答案)(與(解析|解釋|說明))?[：:]?$/;   // /quiz 的提示詞要求用「## 解答」
 
@@ -98,6 +120,7 @@ export function rehypeLayouts() {
     const nodes = tree.children as Node[];
     const tail = nodes.findLast((n) => !isBlank(n));
     nodes.forEach(flattenQuotes);
+    nodes.forEach(breakOptions);
     for (const n of nodes) {
       if (isTag(n, "ul")) toCards(n, n === tail);
       if (isTag(n, "ol")) toSteps(n);

@@ -70,6 +70,17 @@ test("模型常寫成 > > 的兩層引言，只畫一個提示框", () => {
   assert.equal(count(html("> 前言\n>\n> > 引用"), "<blockquote>"), 2);   // 外層有自己的內容就保留
 });
 
+test("測驗選項各自一行，本來就有換行的不會多空一行", () => {
+  for (const [md, n] of [
+    ["1. **問題？**\n   A. 甲\n   B. `b()`\n   C. 丙\n   D. 丁", 4],
+    ["問題？\n(A) 甲\n（B）乙\nC) 丙\nD、丁", 4],
+    ["問題？\n**A.** 甲\n**B.** 乙", 2],
+    ["問題？  \n(A) 甲  \n(B) 乙", 2],                       // 行尾兩個空格，Markdown 自己會換行
+    ["一般段落\nAPI 說明\nA.B 是名稱\nA 計畫", 0],
+    ["```\nx\nA. 甲\n```", 0],
+  ] as const) assert.equal(count(html(md), "<br/>"), n, `${md}\n${html(md)}`);
+});
+
 test("模型寫的 HTML 仍然不會生效", () => {
   assert.ok(!html("- **A**：<img src=x onerror=alert(1)>\n- **B**：<script>alert(1)</script>\n\n結尾").match(/<(img|script)/));
 });
