@@ -152,9 +152,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func startOllamaIfNeeded() {
         if reachable(URL(string: "http://127.0.0.1:11434/")!) { return }
-        // 沒裝 Ollama App 的話這行什麼都不會做；聊天室會在送出時顯示「連不上 Ollama」
-        NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/Ollama.app"),
-                                           configuration: { let c = NSWorkspace.OpenConfiguration(); c.activates = false; return c }())
+        let app = URL(fileURLWithPath: "/Applications/Ollama.app")
+        if FileManager.default.fileExists(atPath: app.path) {
+            let c = NSWorkspace.OpenConfiguration(); c.activates = false
+            NSWorkspace.shared.openApplication(at: app, configuration: c)
+            return
+        }
+        // Homebrew 裝的指令列版本：背景跑 ollama serve，關掉 App 也繼續跑（其他程式可能也在用）。
+        // 兩個都找不到的話，聊天室會在送出時顯示「連不上 Ollama」
+        for path in ["/opt/homebrew/bin/ollama", "/usr/local/bin/ollama"] where FileManager.default.isExecutableFile(atPath: path) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: path)
+            p.arguments = ["serve"]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            return
+        }
     }
 
     func waitForServer(tries: Int) {
