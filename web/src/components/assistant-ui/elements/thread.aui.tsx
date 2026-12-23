@@ -243,6 +243,10 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
         data-slot="aui_thread-viewport"
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth"
       >
+        {/* 往上捲的內容在頂端漸漸模糊。h-0 不佔版面；捲到最上面時底下是留白，所以不用判斷捲動位置 */}
+        <div aria-hidden className="pointer-events-none sticky top-0 z-10 h-0 shrink-0">
+          <div className="from-background/80 h-6 bg-linear-to-b to-transparent mask-b-from-40% backdrop-blur-sm" />
+        </div>
         <div
           className={cn(
             "mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-4",
@@ -817,7 +821,9 @@ const UserMessage: FC = () => {
   return (
     <MessagePrimitive.Root
       data-slot="aui_user-message-root"
-      className="fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 [contain-intrinsic-size:auto_200px] [content-visibility:auto] motion-reduce:animate-none [&:where(>*)]:col-start-2"
+      // 送出後這則會貼齊頂端：-mt-6 pt-6 讓文字落在頂端的模糊帶（h-6）下面，版面不變。
+      // 多出來的內距會蓋到上一則回答的按鈕，所以只有子元素收得到點擊
+      className="pointer-events-none -mt-6 pt-6 *:pointer-events-auto fade-in slide-in-from-bottom-1 animate-in grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 duration-150 [contain-intrinsic-size:auto_200px] [content-visibility:auto] motion-reduce:animate-none [&:where(>*)]:col-start-2"
       data-role="user"
     >
       <UserMessageAttachments />
