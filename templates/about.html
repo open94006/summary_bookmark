@@ -1,0 +1,374 @@
+{% extends "base.html" %}
+{# 介紹頁。示範回答是 rag.answer() 以 qwen3.5:9b 實際跑出來的節錄；原文取自 eval/sources（部署時不含 eval/，所以直接寫在這裡）。
+   改內容時：data-cite 的值要對得到 <mark id>，tests/test_app.py 會檢查。 #}
+{% block title %}BookMark. 介紹{% endblock %}
+{% block style %}
+  [hidden] { display: none !important; }
+  .wrap { max-width: 72rem; }
+  code, pre { font-family: var(--bm-font-mono); font-size: .9em; }
+  h2, h3, p, ol, dl, dd { margin: 0; }
+  .top { display: flex; align-items: center; gap: .5rem; margin-bottom: 3rem; }
+  .brand { margin-right: auto; font-weight: 600; letter-spacing: -.01em; }
+  .brand i { color: var(--bm-accent); font-style: normal; }
+
+  /* 開場：左邊問答、右邊原文 */
+  .intro { max-width: 36rem; margin-bottom: 1rem; }
+  .intro h1 { margin: 0; font-size: 1.125rem; font-weight: 600; }
+  .demo { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); grid-template-rows: auto auto 1fr;
+          gap: 1.5rem 3.5rem; align-items: start; }
+  .demo > * { grid-column: 1; }
+  .demo > .sheet { grid-column: 2; grid-row: 1 / span 3; }
+  .pick { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .pick .btn { border-radius: 999px; background: none; color: var(--bm-muted); }
+  .pick .btn:hover { color: var(--bm-ink); background: var(--bm-wash); }
+  .pick .btn[aria-pressed="true"] { background: var(--bm-ink); border-color: var(--bm-ink); color: var(--bm-paper); }
+  .question { font-size: clamp(1.75rem, 1.1rem + 2.4vw, 2.75rem); line-height: 1.35; font-weight: 600; letter-spacing: -.01em;
+              text-wrap: balance; margin-bottom: 1.5rem;
+              word-break: keep-all; overflow-wrap: anywhere; }   /* 只在標點與 <wbr> 換行，不把詞切開 */
+  .answer { max-width: 38rem; display: grid; gap: 1rem; font-size: 1.0625rem; line-height: 1.9; }
+  .answer code { overflow-wrap: anywhere; }
+  .answer .note { font-size: .875rem; line-height: 1.7; }
+  .cite { display: inline-block; padding: 0 .3em; line-height: 1.6; border-radius: .4em; font-weight: 600;
+          color: var(--bm-accent-ink); text-decoration: none; }
+  .cite:hover { background: var(--bm-wash); }
+  .cite[aria-current="true"] { background: var(--bm-accent); color: var(--bm-on-accent); }
+  .sheet { position: relative; height: 36rem; overflow-y: auto; overscroll-behavior: contain; padding: 0 1.75rem 3rem;
+           background: var(--bm-surface); border: 1px solid var(--bm-line); border-radius: var(--bm-radius); }
+  .sheet h3 { position: sticky; top: -1px; padding: calc(1.25rem + 1px) 0 .75rem; background: var(--bm-surface); font-size: 1rem; line-height: 1.5; font-weight: 600; }
+  .sheet p { font-size: .9rem; line-height: 1.95; overflow-wrap: anywhere; margin-bottom: 1rem; }
+  mark { background: none; color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: .15em 0;
+         transition: background-color .2s; }
+  mark.on { background: color-mix(in srgb, var(--bm-accent) 34%, transparent); }
+
+  /* 下面各段：左邊標題、右邊內容 */
+  .part { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 1.5rem 3.5rem; margin-top: 7rem; }
+  .part h2 { font-size: 1.5rem; line-height: 1.4; font-weight: 600; text-wrap: balance; margin-bottom: .75rem; }
+  .part > * { min-width: 0; }
+  .part pre { margin: 0; padding: .9rem 1rem; overflow-x: auto; line-height: 1.7; background: var(--bm-wash);
+              border-radius: calc(var(--bm-radius) * .8); }
+
+  /* 9 個段落：寬度 = 字數，數字 = 檢索名次 */
+  .chunks { display: flex; gap: 1.25rem; margin-bottom: .75rem; }
+  .chunks > div { min-width: 0; }
+  .chunks span { display: block; font-size: .8rem; color: var(--bm-muted); margin-bottom: .4rem; white-space: nowrap;
+                 overflow: hidden; text-overflow: ellipsis; }
+  .chunks ol { display: flex; gap: 3px; list-style: none; padding: 0; }
+  .chunks li { flex: 1 1 0; min-width: 0; height: 4.5rem; display: grid; place-items: center; font-weight: 600;
+               box-shadow: inset 0 0 0 1px var(--bm-line); border-radius: 3px; }
+  .chunks li.hit { background: color-mix(in srgb, var(--bm-accent) 26%, transparent); box-shadow: none; }
+  .chunks li.first { background: var(--bm-accent); color: var(--bm-on-accent); font-size: 1.5rem; }
+  .steps { margin-top: 2.5rem; padding-left: 1.5rem; display: grid; gap: 1.1rem; max-width: 40rem; }
+  .steps li { padding-left: .5rem; }
+  .steps li::marker { font-weight: 600; color: var(--bm-muted); }
+  .steps b { font-weight: 600; }
+
+  .cmds details { border-bottom: 1px solid var(--bm-line); }
+  .cmds details:first-child { border-top: 1px solid var(--bm-line); }
+  .cmds summary { display: grid; grid-template-columns: 6rem 1fr auto; gap: 1rem; align-items: baseline; padding: .95rem .25rem;
+                  cursor: pointer; list-style: none; }
+  .cmds summary::-webkit-details-marker { display: none; }
+  .cmds summary::after { content: "+"; color: var(--bm-muted); font-size: 1.25rem; line-height: 1; }
+  .cmds [open] > summary::after { content: "−"; }
+  .cmds summary:hover { background: var(--bm-wash); }
+  .cmds summary code { font-size: 1rem; font-weight: 600; }
+  .out { padding: .25rem .25rem 1.75rem 7.25rem; display: grid; gap: .9rem; max-width: 38rem; line-height: 1.85; }
+  .out > * { min-width: 0; }
+  .out .said { font-size: .875rem; color: var(--bm-muted); }
+  .out ol { padding-left: 1.4rem; display: grid; gap: .4rem; }
+  .out ol.abc { list-style: upper-alpha; }
+
+  .record dt { font-size: .875rem; color: var(--bm-muted); }
+  .record dd { margin-bottom: 1.5rem; max-width: 40rem; }
+  .record dd:last-child { margin-bottom: 0; }
+  .record ul { margin: 0; padding-left: 1.2rem; }
+  .record .name { font-size: 1.25rem; font-weight: 600; line-height: 1.5; }
+
+  .setup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
+  .setup h3 { font-size: 1rem; font-weight: 600; margin-bottom: .6rem; }
+  .setup .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .6rem; }
+  .setup .head h3 { margin: 0; }
+  .setup p { max-width: 40rem; margin-bottom: .75rem; }
+  .models { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  .models th, .models td { text-align: left; vertical-align: top; padding: .6rem 1rem .6rem 0; border-bottom: 1px solid var(--bm-line); }
+  .models th { font-weight: 600; }
+  .models td:nth-child(2) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  @media (max-width: 860px) {
+    .top { margin-bottom: 2rem; }
+    .demo, .part { grid-template-columns: minmax(0, 1fr); }
+    .part { margin-top: 4.5rem; }
+    .demo { grid-template-rows: none; }
+    .demo > .sheet { grid-column: 1; grid-row: auto; height: 20rem; padding: 0 1.15rem 2rem; }
+    .chunks { gap: .6rem; }
+    .chunks li { height: 3.5rem; }
+    .cmds summary { grid-template-columns: 4.5rem 1fr auto; gap: .75rem; }
+    .out { padding-left: .25rem; }
+  }
+{% endblock %}
+{% block content %}
+{% set note %}<p class="note muted">qwen3.5:9b 的實際回答，節錄。這裡點編號會標出原文；在聊天室裡點，會打開原網頁。</p>{% endset %}
+<header class="top">
+  <span class="brand">BookMark<i>.</i></span>
+  <a class="btn" href="/library">書籤庫</a>
+  {% if not readonly %}<a class="btn primary" href="/">開始對話</a>{% endif %}
+  {% include "_theme_toggle.html" %}
+</header>
+
+<main>
+<section class="demo" aria-label="問答示範">
+<div class="intro">
+  <h1>根據你存的網頁回答，並標出出處</h1>
+  <p class="muted">BookMark. 把網頁書籤變成可以對話的資料來源，模型全部在自己的電腦上跑。{% if readonly %}這個線上版只能瀏覽書籤庫，聊天室要裝在自己的電腦上才能用。{% endif %}</p>
+</div>
+  <div class="pick" role="group" aria-label="選一個問題">
+    <button class="btn" type="button" data-pick="1" aria-pressed="true">上傳失敗</button>
+    <button class="btn" type="button" data-pick="2" aria-pressed="false">畫面沒更新</button>
+    <button class="btn" type="button" data-pick="3" aria-pressed="false">exit code 137</button>
+  </div>
+
+  <div data-demo="1">
+    <h2 class="question">上傳大檔案失敗，<wbr>但後端完全<wbr>沒有任何紀錄，<wbr>為什麼？</h2>
+    <div class="answer">
+      <p>這是因為 Nginx 在這一層就擋下了請求。當上傳檔案超過 <code>client_max_body_size</code>（預設只有 1m）時，Nginx 會回傳 <b>413 Request Entity Too Large</b> <a class="cite" href="#n1" data-cite="n1" aria-current="true">[1]</a>。由於後端完全收不到這個請求，所以在應用程式的日誌裡找不到任何紀錄 <a class="cite" href="#n2" data-cite="n2" aria-current="false">[1]</a>。</p>
+      {{ note }}
+    </div>
+  </div>
+  <div class="sheet" data-demo="1" tabindex="0" role="region" aria-label="來源 1 的原文">
+    <h3>[1] Nginx 反向代理的 502、504 與 upstream 設定</h3>
+    <p>502 Bad Gateway 代表 Nginx 連得到 upstream 但拿到無效的回應，或者根本連不上。錯誤日誌裡常見的是 connect() failed (111: Connection refused) while connecting to upstream，表示後端服務沒在跑或埠號寫錯；如果是 upstream prematurely closed connection while reading response header from upstream，則是後端處理到一半自己斷線，常見原因是後端行程崩潰或被重啟。</p>
+    <p>504 Gateway Timeout 是 Nginx 等太久放棄了。相關的設定有三個：proxy_connect_timeout（建立連線的等待時間，不能超過 75 秒）、proxy_send_timeout、proxy_read_timeout，後兩個預設都是 60 秒。日誌會寫 upstream timed out (110: Connection timed out) while reading response header from upstream。產生報表、匯出檔案這類慢請求，應該只針對那個 location 調高 proxy_read_timeout，而不是全站一起拉長。</p>
+    <p><mark id="n1" class="on">另一個常被忽略的錯誤是 413 Request Entity Too Large：上傳檔案超過 client_max_body_size，預設只有 1m。</mark><mark id="n2">這個限制在 Nginx 這一層就擋下來了，後端完全收不到請求，所以在應用程式的日誌裡找不到任何紀錄。</mark></p>
+    <p>upstream 區塊可以設定多台後端做負載平衡，預設是 round-robin，也可以用 least_conn 或 ip_hash。max_fails=3 fail_timeout=30s 表示 30 秒內失敗 3 次就暫時把那台移出名單 30 秒。搭配 keepalive 32 可以讓 Nginx 和後端之間重用連線，但要同時設定 proxy_http_version 1.1 和 proxy_set_header Connection ""，否則每個請求還是會開一條新連線。</p>
+    <p>Nginx 本身也能當快取：proxy_cache_path 定義快取存放位置與 keys_zone，location 裡用 proxy_cache 開啟。proxy_cache_valid 200 10m 讓成功回應快取 10 分鐘；proxy_cache_use_stale error timeout updating 讓後端出錯或正在更新時先回舊內容，效果和 HTTP 的 stale-if-error 類似。回應標頭加上 add_header X-Cache-Status $upstream_cache_status 可以看到 HIT、MISS、EXPIRED，除錯時非常方便。</p>
+    <p>最後，代理之後後端看到的來源 IP 都會變成 Nginx 自己。要記得 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for 和 proxy_set_header X-Real-IP $remote_addr，後端框架也要設定信任這個代理，否則登入紀錄和限流都會以為所有人來自同一個 IP。</p>
+  </div>
+
+  <div data-demo="2" hidden>
+    <h2 class="question">上線新版本後<wbr>使用者畫面<wbr>還是舊的，<wbr>靜態檔<wbr>該怎麼設定？</h2>
+    <div class="answer">
+      <p><b>對內容會變的靜態檔（如 JS、CSS）</b>使用帶 hash 的檔名（例如 <code>app.a1b2c3.js</code>），確保每次打包後檔名改變。設定快取標頭為 <code>Cache-Control: public, max-age=31536000, immutable</code>，這表示瀏覽器可長期快取（一年）且無需重新驗證，因為內容不會變動 <a class="cite" href="#c1" data-cite="c1" aria-current="true">[2]</a>。</p>
+      <p><b>對入口檔案（如 index.html）</b>必須設定為 <code>Cache-Control: no-cache</code>。這樣每次請求都會回源站檢查是否有新版本檔名，避免使用者看到舊版頁面 <a class="cite" href="#c2" data-cite="c2" aria-current="false">[2]</a>。</p>
+      {{ note }}
+    </div>
+  </div>
+  <div class="sheet" data-demo="2" hidden tabindex="0" role="region" aria-label="來源 2 的原文">
+    <h3>[2] HTTP 快取標頭實戰整理</h3>
+    <p>Cache-Control 是最主要的快取標頭。max-age=秒數 代表回應在這段時間內是新鮮的，可以直接用。no-cache 常被誤會成「不要快取」，其實是可以存，但每次使用前都要先回源站驗證；真正完全不存的是 no-store，用在個資、帳務這類敏感回應。private 表示只能存在使用者的瀏覽器，CDN 這種共享快取不能存；public 則允許共享快取存。s-maxage 只對共享快取生效，而且會蓋過 max-age。</p>
+    <p>驗證機制靠兩組標頭。伺服器在回應裡帶 ETag（內容的指紋）或 Last-Modified（最後修改時間），瀏覽器下次請求時帶上 If-None-Match 或 If-Modified-Since。內容沒變的話伺服器回 304 Not Modified，不帶 body，省下傳輸量。ETag 分強弱兩種，弱 ETag 前面有 W/ 前綴，表示語意相同但位元組不一定完全一樣，例如壓縮方式不同。</p>
+    <p>前端打包常用的策略：<mark id="c1" class="on">檔名帶 hash 的靜態檔（例如 app.3f9a1c.js）內容一變檔名就變，所以可以放心設 Cache-Control: public, max-age=31536000, immutable，一年內完全不重新驗證。</mark><mark id="c2">入口的 HTML 則設 no-cache，確保每次部署之後使用者都拿得到新的檔名。</mark>順序搞反的話，就會出現「部署了但使用者看到舊版」的抱怨。</p>
+    <p>stale-while-revalidate=60 的意思是：快取過期後的 60 秒內，先把舊內容回給使用者，同時在背景重新驗證，使用者不用等。stale-if-error 則是在源站回 5xx 錯誤時，先用舊內容頂著。這兩個指令定義在 RFC 5861，對 API 回應或首頁這種「稍微舊一點沒關係，但不能慢」的內容很好用。</p>
+    <p>Vary 標頭告訴快取：同一個網址要依照哪些請求標頭分開存。Vary: Accept-Encoding 讓 gzip 和 br 壓縮的版本分開存，這是正確用法；Vary: Cookie 則幾乎讓每個使用者都有自己一份，CDN 命中率會大跌，通常是設定錯誤。</p>
+    <p>常見的坑：Pragma: no-cache 是 HTTP/1.0 留下來的，只有放在請求裡才有意義，放在回應裡沒效果。Expires 是絕對時間，只要同時有 max-age，就以 max-age 為準。Service Worker 的 Cache Storage 和瀏覽器的 HTTP 快取是兩層不同的東西，清了一層另一層還在。另外，如果回應完全沒有快取標頭、但帶了 Last-Modified，瀏覽器可能啟用啟發式新鮮度，用（現在時間 − Last-Modified）的 10% 當作新鮮期，結果就是「明明沒設快取卻被快取」。</p>
+  </div>
+
+  <div data-demo="3" hidden>
+    <h2 class="question">exit code 137 <wbr>代表什麼？</h2>
+    <div class="answer">
+      <p>Exit code <b>137</b> 代表程序被強制終止（killed），其數值由 <code>128 + 9</code> 組成，對應的是訊號 <b>SIGKILL</b>。這通常發生在作業系統記憶體不足時，核心的 Out-of-Memory (OOM) killer 介入殺死了該程序 <a class="cite" href="#d1" data-cite="d1" aria-current="true">[3]</a>。</p>
+      <p>Exit code <b>143</b>（即 <code>128 + 15</code>）則代表收到 <b>SIGTERM</b> 訊號，這通常是正常的優雅重啟或停止過程 <a class="cite" href="#d2" data-cite="d2" aria-current="false">[3]</a>。</p>
+      {{ note }}
+    </div>
+  </div>
+  <div class="sheet" data-demo="3" hidden tabindex="0" role="region" aria-label="來源 3 的原文">
+    {% raw %}
+    <h3 lang="en">[3] Debugging container OOM kills (exit code 137)</h3>
+    <p lang="en"><mark id="d1" class="on">Exit code 137 means 128 + 9: the process was killed with SIGKILL. When the kernel's out-of-memory killer is responsible, docker inspect --format '{{.State.OOMKilled}}' &lt;container&gt; prints true.</mark> In Kubernetes the same event shows up in kubectl describe pod as Last State: Terminated with Reason: OOMKilled. <mark id="d2">An exit code of 143 is different: 128 + 15 means SIGTERM, which is the normal graceful shutdown signal.</mark></p>
+    <p lang="en">docker stop first sends SIGTERM, waits for a grace period of 10 seconds, and then sends SIGKILL. You can change the wait with docker stop -t 30 or with --stop-timeout when the container is created. Kubernetes behaves the same way with terminationGracePeriodSeconds, which defaults to 30 seconds. If your app ignores SIGTERM, every deploy ends with a hard kill and in-flight requests are dropped.</p>
+    <p lang="en">Memory limits are set with docker run --memory=512m. Setting --memory-swap to the same value as --memory, for example --memory=512m --memory-swap=512m, disables swap for the container so it is killed instead of slowly thrashing. Without any --memory flag a container may use all of the host's memory, and one runaway process can push the whole machine into trouble.</p>
+    <p lang="en">On hosts that use cgroup v2 the hard limit lives in memory.max; you can read it from inside the container with cat /sys/fs/cgroup/memory.max. memory.high is a softer threshold: above it the kernel throttles the cgroup and reclaims memory aggressively before anything is killed. The memory.events file contains an oom_kill counter, which is the quickest way to confirm that a kill really happened inside that cgroup.</p>
+    <p lang="en">Language runtimes need to be told about the limit. Old JVMs before 8u191 read the host's total memory and sized the heap far too large; modern JVMs are container-aware and you can use -XX:MaxRAMPercentage=75.0 to keep the heap at three quarters of the limit. For Node.js, set --max-old-space-size explicitly in MiB, comfortably below the container limit, because buffers and native memory live outside the V8 heap. File page cache is also charged to the cgroup, but the kernel can usually reclaim it before killing anything.</p>
+    <p lang="en">Useful diagnostics: docker stats --no-stream shows a one-off snapshot of memory use per container, dmesg | grep -i "killed process" on the host shows what the OOM killer chose, and kubectl top pod reports live usage. In Kubernetes, requests decide scheduling while limits decide when a pod is killed. Pods fall into the QoS classes Guaranteed, Burstable and BestEffort, and under node memory pressure BestEffort pods are evicted first.</p>
+    {% endraw %}
+  </div>
+</section>
+
+<section class="part">
+  <div>
+    <h2>網址怎麼變成回答</h2>
+    <p class="muted">三篇文章切成 9 段，每格一段，越寬字越多。數字是這一題的檢索名次，有上色的 6 段會交給模型，答案就在第 1 名那段。</p>
+  </div>
+  <div>
+    {# 真實檢索結果：每段字數，以及三個問題各自的 RRF 名次（0 = 沒選中） #}
+    {% set sources = [("Nginx", [696, 716]), ("HTTP 快取", [766, 393]), ("Docker OOM", [408, 761, 415, 524, 435])] %}
+    {% set ranks = {1: [1, 2, 3, 5, 0, 0, 0, 6, 4], 2: [4, 3, 1, 2, 0, 0, 0, 5, 6], 3: [6, 0, 0, 0, 1, 5, 4, 3, 2]} %}
+    {% for demo, rank in ranks.items() %}
+    <div class="chunks" data-demo="{{ demo }}" {{ "hidden" if demo != 1 }}>
+      {% set at = namespace(i=0) %}
+      {% for name, sizes in sources %}
+      <div style="flex: {{ sizes | sum }} 1 0">
+        <span title="{{ name }}">{{ name }}</span>
+        <ol aria-label="{{ name }}的段落">
+          {% for n in sizes %}{% set r = rank[at.i] %}
+          <li class="{{ 'hit' if r }}{{ ' first' if r == 1 }}" style="flex-grow: {{ n }}" aria-label="{{ n }} 字，{{ '第 %d 名' % r if r else '沒選中' }}">{{ r or '' }}</li>
+          {% set at.i = at.i + 1 %}{% endfor %}
+        </ol>
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+
+    <ol class="steps">
+      <li><b>讀網頁。</b>貼上網址就抓下正文，去掉選單和廣告。社群、購物、需要登入的網站會略過，並告訴你原因。</li>
+      <li><b>切成段落。</b>每段最多 800 字，盡量不把一個段落拆開。</li>
+      <li><b>找出相關的段落。</b>語意和關鍵字各找一次再合併。中文提問找得到英文文章。在專案附的評測裡，加上關鍵字後，問錯誤碼這類題目第一名就找對的比例從 62% 升到 88%。</li>
+      <li><b>根據段落回答。</b>模型只讀選中的 6 段，並在句尾標上來源編號。段落裡沒有的，會要求它直說「來源中沒有提到」。</li>
+    </ol>
+  </div>
+</section>
+
+<section class="part">
+  <div>
+    <h2>打一個「/」，換一種回答</h2>
+    <p class="muted">指令只影響這一題，下一題就恢復正常。示範都是 qwen3.5:9b 的實際回答，節錄。</p>
+  </div>
+  <div class="cmds">
+    <details name="cmd" open>
+      <summary><code>/eli15</code> 當成 15 歲來解釋</summary>
+      <div class="out">
+        <p class="said">/eli15 上傳大檔案失敗，但後端完全沒有任何紀錄，為什麼？</p>
+        <p>這就像便利商店門口有保安檢查行李，如果發現你帶了超過規定的超大行李箱（檔案太大），保安會直接把你攔在外面，店裡的收銀員甚至不知道有人來過 [1]。</p>
+      </div>
+    </details>
+    <details name="cmd">
+      <summary><code>/steps</code> 整理成照著做的步驟</summary>
+      <div class="out">
+        <p class="said">/steps 怎麼調高 Nginx 的上傳大小限制？</p>
+        <ol>
+          <li><b>開啟並編輯 Nginx 配置檔</b><br><code>sudo nano /etc/nginx/nginx.conf</code></li>
+          <li><b>調整上傳大小限制</b>，在需要允許大檔案的 <code>location</code> 區塊中加入以下設定：<br><code>client_max_body_size 10M;</code></li>
+          <li><b>測試並重新載入 Nginx 配置</b><br><code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></li>
+          <li><b>怎麼確認成功</b><br>上傳一個大於原預設限制的檔案，觀察回應是否為 <code>200 OK</code>，而非 <code>413 Request Entity Too Large</code> [1]。</li>
+        </ol>
+      </div>
+    </details>
+    <details name="cmd">
+      <summary><code>/code</code> 直接給程式碼範例</summary>
+      <div class="out">
+        <p class="said">/code 上傳大檔案失敗，但後端完全沒有任何紀錄，為什麼？</p>
+        <pre><code># 範例：將最大上傳限制設為 50M (根據需求可調高)
+client_max_body_size 50M;
+location /upload {
+    client_max_body_size 1G; # location 層級可以覆蓋全域設定，針對特定路徑處理大檔案
+}</code></pre>
+        <p>將上述設定加入 Nginx 的 <code>nginx.conf</code> 或對應的 site 配置檔中並重新載入（<code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code>）。</p>
+      </div>
+    </details>
+    <details name="cmd">
+      <summary><code>/quiz</code> 根據來源出選擇題</summary>
+      <div class="out">
+        <p class="said">/quiz 上傳大檔案失敗，但後端完全沒有任何紀錄，為什麼？</p>
+        <p>若希望允許上傳更大的檔案而不被 Nginx 擋住，應該調整哪個引數？</p>
+        <ol class="abc">
+          <li><code>proxy_connect_timeout</code>：增加建立連線的等待時間。</li>
+          <li><code>client_max_body_size</code>：提高允許的最大請求體大小限制。</li>
+          <li><code>max_fails=3 fail_timeout=30s</code>：設定後端節點的失敗容忍度。</li>
+          <li><code>keepalive 32</code>：增加與後端的長連線數量以節省資源。</li>
+        </ol>
+        <p>解答：<b>B</b>。要解決上傳大檔被擋的問題，需調整 <code>client_max_body_size</code> [1]。</p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<section class="part">
+  <div>
+    <h2>一筆書籤會整理出什麼</h2>
+    <p class="muted">匯入瀏覽器的書籤檔，或貼上網址，本機模型就會讀完內文並整理成繁體中文。這是書籤庫裡的一筆，文檔為節錄。</p>
+  </div>
+  <dl class="record">
+    <dt>原本的書籤</dt>
+    <dd class="name"><a href="https://securityheaders.com/" target="_blank" rel="noreferrer">Analyse your HTTP response headers</a></dd>
+    <dt>知識文檔</dt>
+    <dd>這個網頁是 securityheaders.com，它是一個網站安全檢測工具，專門用來檢查網站的 HTTP 響應標頭是否符合安全標準。</dd>
+    <dt>重點</dt>
+    <dd><ul>
+      <li>securityheaders.com 是檢查網站 HTTP 響應標頭的工具</li>
+      <li>它根據不同的安全標準給出評分和報告</li>
+      <li>評分範圍從 A+ 到 F</li>
+      <li>提供 API，允許開發者將其功能整合到他們的應用程式中</li>
+    </ul></dd>
+    <dt>延伸學習</dt>
+    <dd>參加 OWASP 提供的線上課程，學習如何保護網站免受網路攻擊。</dd>
+    <dt>分類與標籤</dt>
+    <dd>資安；HTTP 響應頭、安全評估、網站安全、HTTP 設定、安全標頭分析</dd>
+    <dt>在哪裡看</dt>
+    <dd><a href="/library">書籤庫</a>列出標題和描述，可以搜尋全文；重點和延伸學習由下面的 Claude Code 串接讀取。</dd>
+  </dl>
+</section>
+
+<section class="part">
+  <div>
+    <h2>裝在自己的電腦上</h2>
+    <p class="muted">需要 Python 3.12 以上、<a href="https://ollama.com" target="_blank" rel="noreferrer">Ollama</a>、Node.js 22 與 pnpm。以下指令都在專案資料夾裡執行。</p>
+  </div>
+  <div class="setup">
+    <div>
+      <div class="head"><h3>安裝並啟動</h3><button class="btn sm" type="button" data-copy="install">複製</button></div>
+      <pre id="install"><code>python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+ollama pull qwen3.5:9b
+ollama pull qwen3-embedding:0.6b
+cd web &amp;&amp; pnpm install &amp;&amp; pnpm build &amp;&amp; cd ..
+flask --app app run --port 5050</code></pre>
+    </div>
+    <div>
+      <div class="head"><h3>讓 Claude Code 查你的書籤</h3><button class="btn sm" type="button" data-copy="mcp">複製</button></div>
+      <p class="muted">透過唯讀的 MCP server 查詢，Jan、LM Studio 也能接。它只讀書籤庫，不會碰到你的對話和記憶。</p>
+      <pre id="mcp"><code>claude mcp add bookmark -- "$PWD/.venv/bin/python" "$PWD/mcp_server.py"</code></pre>
+    </div>
+    <div>
+      <h3>選一個聊天模型</h3>
+      <table class="models">
+        <thead><tr><th scope="col">模型</th><th scope="col">大小</th><th scope="col">適合</th></tr></thead>
+        <tbody>
+          <tr><td><code>qwen3.5:9b</code></td><td>6.6 GB</td><td>預設。最快，引用標得最穩</td></tr>
+          <tr><td><code>gemma4:12b</code></td><td>8.0 GB</td><td>回答結構最完整，速度約慢三成</td></tr>
+          <tr><td><code>granite4.1:8b</code></td><td>5.3 GB</td><td>寫得最詳細，但常漏標引用</td></tr>
+          <tr><td><code>taide-2602</code></td><td>8.2 GB</td><td>台灣用語最自然，回答較短</td></tr>
+        </tbody>
+      </table>
+      <p class="muted" style="margin-top: .75rem">在 M2 Pro 16GB 上實測的比較。</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+  const all = (sel, root = document) => root.querySelectorAll(sel);
+  const smooth = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+
+  // 標亮引用對應的原文，並把右欄捲過去
+  function cite(link, behavior) {
+    for (const c of all("[data-cite]", link.closest("[data-demo]"))) {
+      c.setAttribute("aria-current", c === link);
+      document.getElementById(c.dataset.cite).classList.toggle("on", c === link);
+    }
+    const mark = document.getElementById(link.dataset.cite), sheet = mark.closest(".sheet");
+    sheet.scrollTo({ top: mark.offsetTop - 80, behavior });
+    return sheet;
+  }
+
+  function pick(n) {
+    for (const el of all("[data-demo]")) el.hidden = el.dataset.demo !== n;
+    for (const b of all("[data-pick]")) b.setAttribute("aria-pressed", b.dataset.pick === n);
+    cite(document.querySelector(`[data-demo="${n}"] [aria-current="true"]`), "auto");
+  }
+
+  document.addEventListener("click", async (e) => {
+    const link = e.target.closest("[data-cite]"), q = e.target.closest("[data-pick]"), copy = e.target.closest("[data-copy]");
+    if (link) {
+      e.preventDefault();
+      cite(link, smooth()).scrollIntoView({ block: "nearest", behavior: smooth() });   // 手機上原文在下方
+    } else if (q) pick(q.dataset.pick);
+    else if (copy) {
+      try {
+        await navigator.clipboard.writeText(document.getElementById(copy.dataset.copy).textContent);
+        copy.textContent = "已複製";
+      } catch { copy.textContent = "請手動選取"; }
+      setTimeout(() => (copy.textContent = "複製"), 2000);
+    }
+  });
+  pick("1");
+</script>
+{% endblock %}

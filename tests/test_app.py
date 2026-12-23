@@ -105,6 +105,24 @@ def test_readonly_hides_fail_list(client, monkeypatch):
     assert "未成功" not in html
 
 
+# ---------- GET /about ----------
+
+def test_about_citations_point_to_passages(client):
+    """示範問答的每個引用編號都要對得到原文段落，改文案時最容易漏改"""
+    code, html = page(client, "/about")
+    soup = BeautifulSoup(html, "html.parser")
+    cites = [b["data-cite"] for b in soup.select("[data-cite]")]
+    assert code == 200 and cites
+    assert all(soup.select_one(f"mark#{c}") for c in cites)
+    assert soup.select_one('a[href="/"]')
+
+
+def test_about_readonly_hides_chat_link(client, monkeypatch):
+    monkeypatch.setattr(webapp, "READONLY", True)
+    code, html = page(client, "/about")
+    assert code == 200 and not BeautifulSoup(html, "html.parser").select('a[href="/"]')
+
+
 # ---------- POST /add ----------
 
 def test_add_url_seeds_and_spawns(client):

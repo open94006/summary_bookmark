@@ -88,6 +88,12 @@ def index():
     )
 
 
+@app.route("/about")
+def about():
+    """介紹頁：內容全寫在樣板裡，不讀資料庫，雲端唯讀版也能看"""
+    return render_template("about.html", readonly=READONLY)
+
+
 def spawn_ingest(*args):
     """背景跑 ingest.py。stdin 接 /dev/null:flask 從終端機啟動時，子行程才不會繼承 tty
     而停在 ask_gov 的 input() 等一個看不到的回答"""

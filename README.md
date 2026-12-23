@@ -3,7 +3,7 @@
 書籤知識庫。
 把網頁書籤變成可以對話的資料來源。全部在本機跑，用 Ollama 上的開源模型，不呼叫任何雲端 AI。
 
-網站分成兩塊：
+網站分成兩塊，另外有一頁介紹（`/about`，可以操作的問答示範與安裝說明，雲端唯讀版也看得到）：
 
 - **聊天室（`/`）**：每個對話是一個主題，丟進去的網址就是它的資料來源（類似 NotebookLM）。模型只根據這些網頁回答，句尾標出 [1]、[2]，點了就連回原文。
 - **書籤庫（`/library`）**：原本的功能，把瀏覽器匯出的書籤整理成知識文檔，可以搜尋、篩選。書籤庫裡的文章也能直接加進對話當來源。
@@ -33,7 +33,7 @@
 | `app.py` | Flask 網站：聊天室的 `/api`、服務前端，以及書籤庫的列表、搜尋、新增網址 |
 | `mcp_server.py` | 唯讀 MCP server，讓 Claude Code 這類 MCP client 查書籤庫，見「給其他 AI 工具用（MCP）」 |
 | `web/` | 聊天室前端：Vite + React + [assistant-ui](https://www.assistant-ui.com/) |
-| `templates/` | 書籤庫的網頁樣板（`list.html`、`detail.html`） |
+| `templates/` | 書籤庫（`list.html`）與介紹頁（`about.html`）的網頁樣板 |
 | `bookmarks.html` | 預設輸入的書籤檔（瀏覽器匯出的 HTML） |
 | `kb.db` | 書籤庫，只有一張 `articles` 表 |
 | `chat.db` | 對話、訊息、對話的來源、段落向量。私人資料，不進 git、不部署 |

@@ -62,7 +62,7 @@
 | `text-base` | 16px | 對話內容、輸入框（手機上小於 16px 會被 iOS 自動放大） |
 | `font-semibold` | — | 區塊標題，例如「資料來源」「記憶」 |
 
-不另外用更大的標題字級；層次靠粗細、顏色（`text-muted-foreground`）與留白拉開。
+不另外用更大的標題字級；層次靠粗細、顏色（`text-muted-foreground`）與留白拉開。唯一的例外是介紹頁（`templates/about.html`）：它是給人看的，不是工具介面，所以提問與段落標題用大字。
 
 ## 間距、圓角、陰影
 
