@@ -97,6 +97,13 @@ GOV_PATTERNS = (".gov.tw", ".gov.taipei", ".edu.tw/gov", "gov.tw/")
 _cc = OpenCC("s2twp")        # 簡體 → 台灣正體(含慣用詞轉換)
 to_tw = _cc.convert
 
+
+def tw_title(title):
+    """網頁標題有簡體字才轉。to_tw 連用詞一起換,繁體標題的「官方文件」會變成「官方檔案」"""
+    odd = set(title) - set(title.encode("big5", "ignore").decode("big5"))   # Big5 沒有的字:簡體、emoji…
+    return to_tw(title) if any(to_tw(c) != c for c in odd) else title
+
+
 DOC_MIN_CHARS = 300          # 需求 3:每筆知識文檔 300 字以上
 
 DOC_SCHEMA = {
@@ -236,7 +243,7 @@ def fetch_content(url, allow_gov=False):
         return None, "fetch_fail", f"取不到正文({len(text)} 字)"
 
     return {
-        "title": data.get("title") or "",
+        "title": tw_title(data.get("title") or ""),
         "body": text,
         "author": data.get("author") or "",
         "published": data.get("date") or "",

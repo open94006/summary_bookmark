@@ -161,6 +161,30 @@ def test_run_ok(web, tmp_path):
     assert len(json.loads(row["explore"])) == 3
 
 
+def page_titled(web, title):
+    web.setattr(ingest.trafilatura, "extract", lambda *a, **k: json.dumps({"title": title, "text": BODY}))
+
+
+@pytest.mark.parametrize("title, want", [
+    ("Day 5 - Spring IoC 簡介", "Day 5 - Spring IoC 簡介"),
+    ("MySQL PRIMARY KEY 主键", "MySQL PRIMARY KEY 主鍵"),
+    ("Ollama 官方文件 – 入門 🦙", "Ollama 官方文件 – 入門 🦙"),   # 沒有簡體字就不動,不然會變「官方檔案」
+    ("", URL),                                                    # 網頁沒標題 → 留著網址
+])
+def test_run_replaces_url_title(web, tmp_path, title, want):
+    page_titled(web, title)
+    assert run(tmp_path)["title"] == want
+
+
+def test_run_keeps_bookmark_title(web, tmp_path):
+    """書籤檔帶進來的標題是使用者自己存的,不能被網頁標題蓋掉"""
+    page_titled(web, "網頁的標題")
+    conn = ingest.connect(tmp_path / "kb.db")
+    ingest.seed(conn, [{"title": "我自己取的", "url": URL}])
+    conn.close()
+    assert run(tmp_path)["title"] == "我自己取的"
+
+
 def test_run_fetch_fail(web, tmp_path):
     web.setattr(ingest.trafilatura, "fetch_url", lambda url: None)
     row = run(tmp_path)
