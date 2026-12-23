@@ -36,9 +36,7 @@ DB_FILE = "kb.db"
 # max_chars 是餵給模型的正文上限,依該模型實際跑的硬體 context 調整。
 MODELS = {
     "taide-2602":                 {"max_chars": 12000, "num_ctx": 16384, "think": None},
-    "Llama-3.1-TAIDE-LX-8B-Chat": {"max_chars":  6000, "num_ctx":  8192, "think": None},
     "qwen3:4b":                   {"max_chars":  6000, "num_ctx":  8192, "think": False},
-    "qwen2.5-coder:7b":           {"max_chars":  6000, "num_ctx":  8192, "think": None},
     "gemma4:12b":                 {"max_chars": 12000, "num_ctx": 16384, "think": False},
     "granite4.1:8b":              {"max_chars": 12000, "num_ctx": 16384, "think": None},
 }

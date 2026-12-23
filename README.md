@@ -60,7 +60,7 @@ pip install -r requirements.txt
 |---|---|
 | `taide-2602` | 預設的長文模型，繁中品質優先 |
 | `qwen3:4b` | 預設的分類模型，速度優先 |
-| `Llama-3.1-TAIDE-LX-8B-Chat`、`qwen2.5-coder:7b` | 備選 |
+| `gemma4:12b`、`granite4.1:8b` | 備選，跟聊天室共用 |
 
 只想瀏覽現有的 `kb.db` 的話，不需要 Ollama。
 
