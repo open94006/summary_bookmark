@@ -60,7 +60,7 @@ export function SlashCommands() {
                       index={index}
                       className="group data-highlighted:bg-muted flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-start outline-none"
                     >
-                      <span className="bg-muted text-muted-foreground group-data-highlighted:bg-brand/15 group-data-highlighted:text-brand-ink flex size-8 shrink-0 items-center justify-center rounded-md transition-colors">
+                      <span className="bg-muted text-muted-foreground group-data-highlighted:bg-brand group-data-highlighted:text-on-brand flex size-8 shrink-0 items-center justify-center rounded-md transition-colors">
                         <Icon className="size-4" aria-hidden />
                       </span>
                       <span className="flex min-w-0 flex-col">

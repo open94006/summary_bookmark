@@ -5,33 +5,38 @@
   .top { display: flex; align-items: center; gap: .75rem; margin-bottom: 1.25rem; }
   .top h1 { flex: 1; margin: 0; font-size: 1.25rem; font-weight: 600; }
   .top nav { display: flex; align-items: center; gap: .5rem; font-size: .875rem; }
-  .card { background: var(--bm-surface); border: 1px solid var(--bm-line); border-radius: var(--bm-radius); padding: .9rem; }
-  .add { display: grid; gap: .6rem; margin-bottom: 1rem; }
-  .row { display: flex; gap: .5rem; }
+  .search { display: flex; gap: .75rem; align-items: center; margin-bottom: .75rem; }
+  .search input { flex: 1; padding: .6rem .9rem; }
+  .chips { margin-bottom: 1.25rem; }
+  .chips .fails { margin-left: auto; font-size: .875rem; }
+  /* 新增：原生 popover，點外面或按 Esc 就關 */
+  .add { width: min(32rem, calc(100vw - 2.5rem)); padding: 1.25rem; border: 1px solid var(--bm-line); border-radius: var(--bm-radius);
+         background: var(--bm-surface); color: var(--bm-ink); box-shadow: 0 1rem 3rem rgb(0 0 0 / .2); }
+  .add::backdrop { background: rgb(0 0 0 / .4); }
+  .add h2 { margin: 0 0 .75rem; font-size: 1rem; font-weight: 600; }
+  .row { display: flex; gap: .5rem; margin-bottom: .75rem; }
   .row input { flex: 1; }
   .file { font-size: .8rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
   .file input { border: 0; padding: 0; background: none; font-size: .8rem; }
   .file input::file-selector-button { font: inherit; padding: .2rem .65rem; margin-right: .5rem; cursor: pointer;
     border: 1px solid var(--bm-line); border-radius: calc(var(--bm-radius) * .8); background: var(--bm-surface); color: var(--bm-ink); }
-  .msg { border-left: 3px solid var(--bm-accent); padding: .5rem .9rem; margin: 0 0 1rem; background: var(--bm-wash);
-         border-radius: 0 calc(var(--bm-radius) * .6) calc(var(--bm-radius) * .6) 0; font-size: .9rem; }
-  .bar { height: 4px; background: var(--bm-wash); border-radius: 999px; overflow: hidden; margin: .3rem 0 1rem; }
-  .bar > i { display: block; height: 100%; background: var(--bm-accent); }
-  .search { display: flex; gap: .5rem; align-items: center; margin-bottom: .5rem; }
-  .search input { flex: 1; }
+  .msg { padding: .5rem .9rem; margin: 0 0 1rem; background: var(--bm-accent); color: var(--bm-on-accent);
+         border-radius: calc(var(--bm-radius) * .8); font-size: .9rem; }
   .count { font-size: .8rem; margin: 0 0 .5rem; }
-  .records { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--bm-line); }
-  .record { display: grid; grid-template-columns: 1fr auto; gap: .15rem 1rem; padding: .85rem .25rem;
-            border-bottom: 1px solid var(--bm-line); }
-  .record .title { font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
-  .record .title:hover { color: var(--bm-accent-ink); text-decoration: underline; }
-  .record time { font-size: .8rem; color: var(--bm-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .record .desc { grid-column: 1 / -1; margin: 0; font-size: .875rem; color: var(--bm-muted);
+  .bar { height: 4px; background: var(--bm-wash); border-radius: 999px; overflow: hidden; margin: .3rem 0 1rem; }
+  .bar > i { display: block; height: 100%; background: var(--bm-accent-ink); }
+  .records { list-style: none; margin: 0; padding: 0; }
+  .record { padding: 1rem 0; border-top: 1px solid var(--bm-line); }
+  .record .title { font-size: 1.05rem; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+  .record .title:hover { background: var(--bm-accent); color: var(--bm-on-accent); }
+  .record .desc { margin: .1rem 0 .15rem; font-size: .875rem; color: var(--bm-muted);
                   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .record .desc.fail { color: var(--bm-danger); }
-  .acts { grid-column: 1 / -1; display: flex; gap: .4rem; margin-top: .35rem; }
+  .meta { display: flex; flex-wrap: wrap; gap: 0 1rem; margin: 0; font-size: .8rem; color: var(--bm-muted); }
+  .meta time { font-variant-numeric: tabular-nums; }
+  .acts { display: flex; gap: .4rem; margin-top: .5rem; }
   .acts form { margin: 0; }
-  .empty { padding: 3rem 0; text-align: center; color: var(--bm-muted); }
+  .empty { padding: 3rem 0; text-align: center; color: var(--bm-muted); border-top: 1px solid var(--bm-line); }
 {% endblock %}
 {% block content %}
 <header class="top">
@@ -46,18 +51,39 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
     </a>
     {% include "_theme_toggle.html" %}
+    {% if not readonly %}<button class="btn primary" type="button" popovertarget="add">新增書籤</button>{% endif %}
   </nav>
 </header>
 
 {% if not readonly %}
-<form class="card add" method="post" action="/add" enctype="multipart/form-data">
+<form id="add" popover class="add" method="post" action="/add" enctype="multipart/form-data">
+  <h2>新增書籤</h2>
   <div class="row">
-    <input name="url" type="url" inputmode="url" autocomplete="off" aria-label="新增書籤網址" placeholder="貼上網址 https://…">
+    <input name="url" type="url" inputmode="url" autocomplete="off" autofocus aria-label="新增書籤網址" placeholder="貼上網址 https://…">
     <button class="btn primary">加入</button>
   </div>
   <label class="file muted">或匯入瀏覽器匯出的書籤檔 <input type="file" name="file" accept=".html,.htm"></label>
 </form>
 {% endif %}
+
+<form class="search" role="search">
+  {% if show_fail %}<input type="hidden" name="status" value="fail">{% endif %}
+  {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+  <input name="q" value="{{ q }}" aria-label="搜尋書籤" placeholder="搜尋標題、網址、內容…">
+  {% if q %}<a class="muted" href="{{ url_for('index', status='fail' if show_fail else None, category=category or None) }}">清除</a>{% endif %}
+</form>
+
+<nav class="chips" aria-label="篩選">
+  {% if show_fail %}
+  <span class="muted">未成功 {{ rows | length }} 筆</span> <a href="/library">回到書籤</a>
+  {% else %}
+  <a class="chip" href="{{ url_for('index', q=q or None) }}" {% if not category %}aria-current="true"{% endif %}>全部 {{ total }}</a>
+  {% for c, n in categories %}
+  <a class="chip" href="{{ url_for('index', q=q or None, category=c) }}" {% if c == category %}aria-current="true"{% endif %}>{{ c }} {{ n }}</a>
+  {% endfor %}
+  {% if fails %}<a class="fails muted" href="/library?status=fail">未成功 {{ fails }} 筆</a>{% endif %}
+  {% endif %}
+</nav>
 
 <div role="status">
   {% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
@@ -69,41 +95,34 @@
   {% endif %}
 </div>
 
-<form class="search" role="search">
-  {% if show_fail %}<input type="hidden" name="status" value="fail">{% endif %}
-  <input name="q" value="{{ q }}" aria-label="搜尋書籤" placeholder="搜尋標題、網址、內容…">
-  {% if q %}<a class="muted" href="/library{{ '?status=fail' if show_fail }}">清除</a>{% endif %}
-</form>
-
-<p class="count muted">
-  {% if show_fail %}未成功 {{ rows | length }} 筆 · <a href="/library">← 回到書籤</a>
-  {% else %}共 {{ total }} 筆{% if fails %} · <a href="/library?status=fail">未成功 {{ fails }} 筆</a>{% endif %}{% endif %}
-</p>
-
 <ol class="records">
 {% for a in rows %}
   <li class="record">
     <a class="title" href="{{ a.url }}" target="_blank" rel="noreferrer">{{ a.title }}</a>
-    <time datetime="{{ a | created }}">{{ a | created }}</time>
     {% if a.status == 'ok' %}
       {% set d = a | describe %}{% if d %}<p class="desc">{{ d }}</p>{% endif %}
     {% else %}
       <p class="desc fail">{{ a.reason or '處理中' }}</p>
-      {% if not readonly and a.status != 'pending' %}
-      <div class="acts">
-        {% if a.status == 'ask_gov' %}
-        <form method="post" action="/allow-gov/{{ a.rowid }}"><button class="btn sm" aria-label="處理政府網站 {{ a.title }}">處理</button></form>
-        {% endif %}
-        <form method="post" action="/retry/{{ a.rowid }}"><button class="btn sm" aria-label="重試 {{ a.title }}">重試</button></form>
-        <form method="post" action="/delete/{{ a.rowid }}" onsubmit="return confirm('確定刪除這筆？刪除後無法復原。')">
-          <button class="btn sm" aria-label="刪除 {{ a.title }}">刪除</button>
-        </form>
-      </div>
+    {% endif %}
+    <p class="meta">
+      {% if a.category %}<span>{{ a.category }}</span>{% endif %}
+      {% if a.domain %}<span>{{ a.domain }}</span>{% endif %}
+      <time datetime="{{ a | created }}">{{ a | created }}</time>
+    </p>
+    {% if not readonly and a.status not in ('ok', 'pending') %}
+    <div class="acts">
+      {% if a.status == 'ask_gov' %}
+      <form method="post" action="/allow-gov/{{ a.rowid }}"><button class="btn sm" aria-label="處理政府網站 {{ a.title }}">處理</button></form>
       {% endif %}
+      <form method="post" action="/retry/{{ a.rowid }}"><button class="btn sm" aria-label="重試 {{ a.title }}">重試</button></form>
+      <form method="post" action="/delete/{{ a.rowid }}" onsubmit="return confirm('確定刪除這筆？刪除後無法復原。')">
+        <button class="btn sm" aria-label="刪除 {{ a.title }}">刪除</button>
+      </form>
+    </div>
     {% endif %}
   </li>
 {% else %}
-  <li class="empty">沒有符合的書籤。</li>
+  <li class="empty">{% if q or category or show_fail or readonly %}沒有符合的書籤。{% else %}還沒有書籤。按「新增書籤」貼上網址，或匯入瀏覽器的書籤檔。{% endif %}</li>
 {% endfor %}
 </ol>
 {% endblock %}

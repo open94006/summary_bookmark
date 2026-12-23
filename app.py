@@ -64,8 +64,9 @@ app.jinja_env.filters.update(describe=describe, created=created)
 
 @app.route("/library")
 def index():
-    """書籤紀錄：標題、描述、建立時間。？q= 搜尋，?status=fail 看沒抓成功的"""
+    """書籤紀錄。?q= 搜尋，?category= 分類，?status=fail 看沒抓成功的"""
     q = request.args.get("q", "").strip()
+    category = request.args.get("category", "")
     # 雲端版公開：未成功清單含被略過的工作/私人網址，不能露出
     show_fail = not READONLY and request.args.get("status") == "fail"
 
@@ -74,6 +75,12 @@ def index():
         # ponytail: LIKE 全表掃描。破千筆再改 FTS5 tokenize='trigram'
         where.append("(title LIKE ? OR url LIKE ? OR doc LIKE ? OR body LIKE ?)")
         params += [f"%{q}%"] * 4
+    # 分類的筆數跟著搜尋走、但不受目前選的分類影響，才看得出切過去有幾筆
+    counts = db().execute(f"SELECT category, COUNT(*) FROM articles WHERE {' AND '.join(where)} "
+                          f"GROUP BY 1 ORDER BY 2 DESC, 1", params).fetchall()
+    if category:
+        where.append("category = ?")
+        params.append(category)
     rows = db().execute(f"SELECT rowid, * FROM articles WHERE {' AND '.join(where)} "
                         f"ORDER BY add_date DESC, updated_at DESC", params).fetchall()
 
@@ -82,8 +89,8 @@ def index():
     processed = one("SELECT COUNT(*) FROM articles WHERE status!='pending'")
     return render_template(
         "list.html", rows=rows, q=q, show_fail=show_fail, pending=pending, processed=processed,
-        readonly=READONLY, msg=request.args.get("msg", ""),
-        total=one("SELECT COUNT(*) FROM articles WHERE status='ok'"),
+        readonly=READONLY, msg=request.args.get("msg", ""), category=category,
+        categories=[(c, n) for c, n in counts if c], total=sum(n for _, n in counts),
         fails=0 if READONLY else one("SELECT COUNT(*) FROM articles WHERE status NOT IN ('ok', 'pending')"),
     )
 

@@ -56,7 +56,7 @@ function ThinkToggle({ supported }: { supported: boolean }) {
         setOn(next);
       }}
       title={supported ? "先推理再回答：品質較好，但要多等一陣子" : "這個模型不支援深入思考"}
-      className={`${chip} aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-on-brand`}
+      className={`${chip} aria-pressed:border-on-brand aria-pressed:bg-brand aria-pressed:text-on-brand`}
     >
       <BrainIcon />
       深入思考

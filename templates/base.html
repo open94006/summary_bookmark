@@ -13,11 +13,11 @@
          -webkit-font-smoothing: antialiased; }
   .wrap { max-width: 46rem; margin: 0 auto; padding: 1.25rem 1.25rem 4rem; }
   a { color: inherit; text-underline-offset: .25em; }
-  :focus-visible { outline: 2px solid var(--bm-accent); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--bm-accent-ink); outline-offset: 2px; }
   input, button { font: inherit; color: inherit; }
   input { min-width: 0; padding: .45rem .75rem; border: 1px solid var(--bm-line); border-radius: calc(var(--bm-radius) * .8);
           background: var(--bm-surface); }
-  input:focus-visible { outline: 2px solid var(--bm-accent); outline-offset: 0; border-color: transparent; }
+  input:focus-visible { outline: 2px solid var(--bm-accent-ink); outline-offset: 0; border-color: transparent; }
   .btn { display: inline-flex; align-items: center; gap: .35rem; padding: .45rem .9rem; border-radius: calc(var(--bm-radius) * .8);
          border: 1px solid var(--bm-line); background: var(--bm-surface); cursor: pointer; white-space: nowrap; font-size: .875rem; }
   .btn:hover { background: var(--bm-wash); }
@@ -28,6 +28,13 @@
   a.btn { text-decoration: none; }
   .btn.sm { padding: .2rem .65rem; font-size: .8rem; }
   .muted { color: var(--bm-muted); }
+  /* 選一個：書籤庫的分類、介紹頁的問題。選中的塗上螢光筆；外框用深色，黃底在淺色底上才看得出邊界 */
+  .chips { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+  .chip { padding: .15rem .7rem; border: 1px solid var(--bm-line); border-radius: calc(var(--bm-radius) * .8); background: none;
+          font-size: .875rem; text-decoration: none; cursor: pointer; white-space: nowrap; }
+  .chip:hover { background: var(--bm-wash); }
+  .chip:is([aria-current="true"], [aria-pressed="true"]) { background: var(--bm-accent); color: var(--bm-on-accent);
+          border-color: var(--bm-on-accent); }
   /* 深淺色切換鈕：淺色時顯示月亮、深色時顯示太陽 */
   .dark .i-moon, :root:not(.dark) .i-sun { display: none; }
   {% block style %}{% endblock %}

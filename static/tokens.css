@@ -3,39 +3,42 @@
    全部加 --bm- 前綴：shadcn 也有 --accent、--muted，同名會互相蓋掉。
    用法與規則見 web/UI_GUIDE.md。深色模式 = <html class="dark">，由頁面開頭那段小 script 決定。
 
+   外觀是「螢光筆」：冷白紙、墨藍字，黃色是畫重點的筆、藍色是寫字的筆。
+     黃（accent）只當底色，上面一定放 on-accent 的深色字；它在淺色底上只有 1.2，畫線、寫字、當焦點框都看不見。
+     藍（accent-ink）負責連結、焦點框、進度條這些要靠線條或文字辨識的地方。
+
    對比（WCAG 2.1，文字要 4.5、圖示與邊框要 3）:
-     淺色 ink/paper 15.4、muted/paper 5.2、accent-ink/paper 5.5、danger/paper 6.0、ink 放在 accent 上 4.9
-     深色 ink/paper 14.1、muted/paper 6.5、accent-ink/paper 8.8、danger/paper 6.3、paper 放在 accent 上 7.3
-   accent 在淺色只有 3.1:只能當底色、邊框、焦點框，文字要用 accent-ink。 */
+     淺色 ink/paper 14.9、muted/paper 5.6、accent-ink/paper 7.0、danger/paper 6.1、on-accent/accent 12.3
+     深色 ink/paper 15.1、muted/paper 6.8、accent-ink/paper 8.6、danger/paper 6.4、on-accent/accent 10.8 */
 
 :root {
-  --bm-paper: #f7f5ef;        /* 頁面底色：米白 */
-  --bm-surface: #fffdf9;      /* 浮起來的面：輸入框、卡片、對話框 */
-  --bm-ink: #1f1d1a;          /* 主要文字、主要按鈕 */
-  --bm-muted: #6b665e;        /* 次要文字 */
-  --bm-line: #1f1d1a1f;       /* 邊框、分隔線 */
-  --bm-wash: #1f1d1a0d;       /* 淡底：hover、標籤、程式碼 */
-  --bm-accent: #d66c5b;       /* 品牌色：珊瑚紅 */
-  --bm-on-accent: #1f1d1a;    /* 放在 accent 底上的字 */
-  --bm-accent-ink: #a8432f;   /* accent 色的文字（連結、引用編號） */
+  --bm-paper: #f3f6f9;        /* 頁面底色：冷白 */
+  --bm-surface: #ffffff;      /* 浮起來的面：輸入框、卡片、對話框 */
+  --bm-ink: #16222e;          /* 主要文字、主要按鈕 */
+  --bm-muted: #566473;        /* 次要文字 */
+  --bm-line: #16222e22;       /* 邊框、分隔線 */
+  --bm-wash: #16222e0d;       /* 淡底：hover、標籤、程式碼 */
+  --bm-accent: #ffe04a;       /* 螢光黃：只當底色 */
+  --bm-on-accent: #16222e;    /* 放在 accent 底上的字 */
+  --bm-accent-ink: #1b4db3;   /* 原子筆藍：連結、焦點框、進度條 */
   --bm-danger: #b42318;
 
   --bm-font: "Geist Variable", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
   --bm-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --bm-radius: 0.75rem;
+  --bm-radius: 0.5rem;
   color-scheme: light;
 }
 
 :root.dark {
-  --bm-paper: #1a1917;
-  --bm-surface: #23211e;
-  --bm-ink: #ebe6dc;
-  --bm-muted: #a39d92;
-  --bm-line: #ebe6dc24;
-  --bm-wash: #ebe6dc12;
-  --bm-accent: #e8907f;
-  --bm-on-accent: #1a1917;
-  --bm-accent-ink: #f0a594;
+  --bm-paper: #12181f;
+  --bm-surface: #1a222b;
+  --bm-ink: #e6edf3;
+  --bm-muted: #93a1af;
+  --bm-line: #e6edf326;
+  --bm-wash: #e6edf312;
+  --bm-accent: #e8c83a;
+  --bm-on-accent: #12181f;
+  --bm-accent-ink: #8fb4ff;
   --bm-danger: #f97066;
   color-scheme: dark;
 }

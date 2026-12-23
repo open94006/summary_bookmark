@@ -90,7 +90,7 @@
     --destructive: var(--bm-danger);
     --border: var(--bm-line);
     --input: var(--bm-line);
-    --ring: var(--bm-accent);
+    --ring: var(--bm-accent-ink);           /* 焦點框要看得見：黃色在淺底上只有 1.2:1 */
     --chart-1: var(--bm-accent);
     --chart-2: var(--bm-muted);
     --chart-3: var(--bm-ink);
@@ -103,7 +103,7 @@
     --sidebar-accent: var(--bm-wash);
     --sidebar-accent-foreground: var(--bm-ink);
     --sidebar-border: var(--bm-line);
-    --sidebar-ring: var(--bm-accent);
+    --sidebar-ring: var(--bm-accent-ink);
 }
 
 @layer base {

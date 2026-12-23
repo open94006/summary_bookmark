@@ -4,7 +4,7 @@
 
 ## 設計原則
 
-**內容優先，版面安靜。** 這是研究工具，使用者大部分時間在讀回答和來源。底色用米白、文字用墨色，品牌色（珊瑚紅）只用在少數需要被注意的地方：焦點框、開啟中的開關、引用編號。
+**內容優先，版面安靜。** 這是研究工具，使用者大部分時間在讀回答和來源。外觀是「螢光筆」：冷白紙、墨藍字，黃色只塗在需要被找到的地方——選中的項目、開啟中的開關、引用編號與被引用的句子。
 
 **一份 token，兩個前端。** 色碼、字型、圓角只寫在 [`static/tokens.css`](../static/tokens.css)。聊天室透過 Tailwind 語意色使用，書籤庫直接用 `var(--bm-*)`。兩邊永遠同色、同時支援深淺色。
 
@@ -22,7 +22,7 @@
 | `web/src/components/assistant-ui/elements/` | 從 assistant-ui registry 複製的聊天元件 | 可以直接改，文案已中文化 |
 | `web/src/components/*.tsx` | 應用層元件：`SourcesPanel`、`ComposerTools`、`MemoryDialog`、`ThemeToggle` | 一個檔案一個功能區塊 |
 | `web/src/App.tsx` | 只放版面：三欄、抽屜、標題列 | 不放功能邏輯 |
-| `templates/` | 書籤庫（Jinja，沒有 Tailwind） | 只用 `var(--bm-*)` 與 `base.html` 的 `.btn` |
+| `templates/` | 書籤庫（Jinja，沒有 Tailwind） | 只用 `var(--bm-*)` 與 `base.html` 的 `.btn`、`.chip` |
 
 ## 色彩
 
@@ -36,12 +36,12 @@
 | `--bm-muted` | `text-muted-foreground` | 次要文字、說明、時間 |
 | `--bm-line` | `border-border` | 邊框、分隔線 |
 | `--bm-wash` | `bg-muted`、`bg-accent` | hover、選取、程式碼底 |
-| `--bm-accent` | `bg-brand`、`ring-ring` | 品牌色：焦點框、開啟中的開關、進度條 |
-| `--bm-on-accent` | `text-on-brand` | 放在品牌色底上的文字 |
-| `--bm-accent-ink` | `text-brand-ink` | 品牌色的文字：引用編號、hover 中的連結 |
+| `--bm-accent` | `bg-brand` | 螢光黃，只當底色：選中的項目、開啟中的開關、引用編號、標亮的句子 |
+| `--bm-on-accent` | `text-on-brand`、`border-on-brand` | 放在螢光黃上的文字與外框 |
+| `--bm-accent-ink` | `text-brand-ink`、`ring-ring` | 原子筆藍：連結、焦點框、進度條 |
 | `--bm-danger` | `text-destructive` | 錯誤、刪除 |
 
-有一條容易踩到的規則：淺色模式的 `--bm-accent` 對底色只有 3.1:1，只能當底色、邊框或焦點框，**文字一律用 `brand-ink`**。tokens.css 開頭記了每組顏色的實際對比值；新增顏色時要補上，文字至少 4.5:1，圖示與邊框至少 3:1。
+有一條容易踩到的規則：**黃色只當底色，上面一定放 `on-brand` 的字**。它在淺色底上只有 1.2:1，拿來寫字、畫線、當焦點框都看不見；這些一律用 `brand-ink` 的藍色。會切換狀態的東西塗黃時，外框也要加 `on-brand`，淺色底上才看得出邊界。tokens.css 開頭記了每組顏色的實際對比值；新增顏色時要補上，文字至少 4.5:1，圖示與邊框至少 3:1。
 
 注意 shadcn 的 `accent` 指的是「hover 淡底」，不是品牌色。品牌色在 Tailwind 裡叫 `brand`。
 
@@ -85,7 +85,7 @@
 
 ### 輸入框工具列
 
-[`ComposerTools.tsx`](src/components/ComposerTools.tsx) 是「一排小設定」的範本。每個按鈕都套 [`ui/chip.ts`](src/components/ui/chip.ts) 的 `chip` class（高 28px、膠囊形、12px 字、平常是次要色），再搭配元件自己的 `size="sm"`。開啟中的狀態用品牌色：`aria-pressed:bg-brand aria-pressed:text-on-brand`。要加第四個設定時，照這個模式新增一個元件、放進 `ComposerTools` 就好。
+[`ComposerTools.tsx`](src/components/ComposerTools.tsx) 是「一排小設定」的範本。每個按鈕都套 [`ui/chip.ts`](src/components/ui/chip.ts) 的 `chip` class（高 28px、膠囊形、12px 字、平常是次要色），再搭配元件自己的 `size="sm"`。開啟中的狀態塗黃：`aria-pressed:border-on-brand aria-pressed:bg-brand aria-pressed:text-on-brand`。書籤庫與介紹頁的同類按鈕用 `base.html` 的 `.chip`。要加第四個設定時，照這個模式新增一個元件、放進 `ComposerTools` 就好。
 
 ## 新增元件
 
@@ -118,7 +118,7 @@ cd web && pnpm dlx shadcn@latest add popover
 ## 無障礙檢查清單
 
 - 文字對比至少 4.5:1，圖示與邊框至少 3:1（只用 token 就自動符合）。
-- 焦點框不能拿掉：全站用品牌色的 `ring`，自訂元件要保留 `focus-visible` 樣式。
+- 焦點框不能拿掉：全站用藍色的 `ring`，自訂元件要保留 `focus-visible` 樣式。
 - 只有圖示的按鈕要有 `aria-label`；開關用 `Toggle`，`aria-pressed` 才會正確。
 - 會蓋住畫面的東西（抽屜、對話框）要能用 Esc 關閉，開啟時焦點移進去，關閉後回到原本的按鈕。
 - 動畫維持在 200ms 左右，只用位移與透明度。

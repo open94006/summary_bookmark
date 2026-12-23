@@ -9,7 +9,7 @@
   h2, h3, p, ol, dl, dd { margin: 0; }
   .top { display: flex; align-items: center; gap: .5rem; margin-bottom: 3rem; }
   .brand { margin-right: auto; font-weight: 600; letter-spacing: -.01em; }
-  .brand i { color: var(--bm-accent); font-style: normal; }
+  .brand i { font-style: normal; background: var(--bm-accent); color: var(--bm-on-accent); padding: 0 .12em; border-radius: .2em; }
 
   /* 開場：左邊問答、右邊原文 */
   .intro { max-width: 36rem; margin-bottom: 1rem; }
@@ -18,10 +18,6 @@
           gap: 1.5rem 3.5rem; align-items: start; }
   .demo > * { grid-column: 1; }
   .demo > .sheet { grid-column: 2; grid-row: 1 / span 3; }
-  .pick { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .pick .btn { border-radius: 999px; background: none; color: var(--bm-muted); }
-  .pick .btn:hover { color: var(--bm-ink); background: var(--bm-wash); }
-  .pick .btn[aria-pressed="true"] { background: var(--bm-ink); border-color: var(--bm-ink); color: var(--bm-paper); }
   .question { font-size: clamp(1.75rem, 1.1rem + 2.4vw, 2.75rem); line-height: 1.35; font-weight: 600; letter-spacing: -.01em;
               text-wrap: balance; margin-bottom: 1.5rem;
               word-break: keep-all; overflow-wrap: anywhere; }   /* 只在標點與 <wbr> 換行，不把詞切開 */
@@ -38,7 +34,7 @@
   .sheet p { font-size: .9rem; line-height: 1.95; overflow-wrap: anywhere; margin-bottom: 1rem; }
   mark { background: none; color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: .15em 0;
          transition: background-color .2s; }
-  mark.on { background: color-mix(in srgb, var(--bm-accent) 34%, transparent); }
+  mark.on { background: var(--bm-accent); color: var(--bm-on-accent); }
 
   /* 下面各段：左邊標題、右邊內容 */
   .part { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 1.5rem 3.5rem; margin-top: 7rem; }
@@ -55,7 +51,7 @@
   .chunks ol { display: flex; gap: 3px; list-style: none; padding: 0; }
   .chunks li { flex: 1 1 0; min-width: 0; height: 4.5rem; display: grid; place-items: center; font-weight: 600;
                box-shadow: inset 0 0 0 1px var(--bm-line); border-radius: 3px; }
-  .chunks li.hit { background: color-mix(in srgb, var(--bm-accent) 26%, transparent); box-shadow: none; }
+  .chunks li.hit { background: color-mix(in srgb, var(--bm-accent) 45%, transparent); }
   .chunks li.first { background: var(--bm-accent); color: var(--bm-on-accent); font-size: 1.5rem; }
   .steps { margin-top: 2.5rem; padding-left: 1.5rem; display: grid; gap: 1.1rem; max-width: 40rem; }
   .steps li { padding-left: .5rem; }
@@ -108,7 +104,7 @@
 {% block content %}
 {% set note %}<p class="note muted">qwen3.5:9b 的實際回答，節錄。這裡點編號會標出原文；在聊天室裡點，會打開原網頁。</p>{% endset %}
 <header class="top">
-  <span class="brand">BookMark<i>.</i></span>
+  <span class="brand">Book<i>Mark.</i></span>
   <a class="btn" href="/library">書籤庫</a>
   {% if not readonly %}<a class="btn primary" href="/">開始對話</a>{% endif %}
   {% include "_theme_toggle.html" %}
@@ -120,10 +116,10 @@
   <h1>根據你存的網頁回答，並標出出處</h1>
   <p class="muted">BookMark. 把網頁書籤變成可以對話的資料來源，模型全部在自己的電腦上跑。{% if readonly %}這個線上版只能瀏覽書籤庫，聊天室要裝在自己的電腦上才能用。{% endif %}</p>
 </div>
-  <div class="pick" role="group" aria-label="選一個問題">
-    <button class="btn" type="button" data-pick="1" aria-pressed="true">上傳失敗</button>
-    <button class="btn" type="button" data-pick="2" aria-pressed="false">畫面沒更新</button>
-    <button class="btn" type="button" data-pick="3" aria-pressed="false">exit code 137</button>
+  <div class="chips" role="group" aria-label="選一個問題">
+    <button class="chip" type="button" data-pick="1" aria-pressed="true">上傳失敗</button>
+    <button class="chip" type="button" data-pick="2" aria-pressed="false">畫面沒更新</button>
+    <button class="chip" type="button" data-pick="3" aria-pressed="false">exit code 137</button>
   </div>
 
   <div data-demo="1">

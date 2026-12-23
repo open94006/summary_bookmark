@@ -73,13 +73,30 @@ def test_index_search(client, q, shown, hidden):
     assert shown in html and hidden not in html
 
 
-def test_records_show_title_description_date(client):
+def test_index_category(client):
+    soup = BeautifulSoup(page(client, category="資安")[1], "html.parser")
+    assert [a.get_text() for a in soup.select(".record .title")] == ["Slowloris 防禦"]
+    chips = {a.get_text(): a for a in soup.select(".chip")}
+    assert set(chips) == {"全部 2", "資安 1", "前端 1"}          # 筆數不受目前選的分類影響
+    assert chips["資安 1"]["aria-current"] == "true" and not chips["全部 2"].get("aria-current")
+
+
+def test_index_category_counts_follow_search(client):
+    """搜尋時筆數跟著變，而且切分類、清除搜尋都不會弄丟另一個條件"""
+    soup = BeautifulSoup(page(client, q="Slowloris", category="資安")[1], "html.parser")
+    chips = {a.get_text(): a["href"] for a in soup.select(".chip")}
+    assert set(chips) == {"全部 1", "資安 1"} and all("q=Slowloris" in h for h in chips.values())
+    assert soup.select_one('form.search input[name="category"]')["value"] == "資安"
+
+
+def test_records_show_title_description_meta(client):
     soup = BeautifulSoup(page(client)[1], "html.parser")
     rec = soup.find("a", string="Slowloris 防禦").find_parent("li")
     assert rec.a["href"] == "https://ex.com/slowloris"        # 標題直接連到原網頁
     assert rec.find("p", class_="desc").get_text() == "講 Slowloris"   # 跳過小標題，取第一段
     assert rec.time["datetime"] == "1970-01-01"
-    assert "C#" not in rec.get_text() and "資安" not in rec.get_text()  # 只留三個欄位
+    assert "資安" in rec.find("p", class_="meta").get_text()
+    assert "C#" not in rec.get_text()                          # 標籤不放列表
 
 
 def test_description_is_escaped(client):

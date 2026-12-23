@@ -237,7 +237,7 @@ const defaultComponents = memoizeMarkdownComponents({
         rel="noreferrer"
         className={cn(
           cite
-            ? "aui-md-cite bg-brand/15 text-brand-ink hover:bg-brand hover:text-on-brand mx-0.5 rounded px-1 align-super text-[0.7em] font-medium no-underline"
+            ? "aui-md-cite bg-brand text-on-brand hover:bg-brand-ink hover:text-background mx-0.5 rounded px-1 align-super text-[0.7em] font-medium no-underline"
             : "aui-md-a text-primary hover:text-primary/80 underline underline-offset-2",
           className,
         )}
