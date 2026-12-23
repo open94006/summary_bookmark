@@ -237,6 +237,12 @@ def test_think_only_sent_to_thinking_models(client):
     assert client.chat_kwargs == [{"think": True}, {}]
 
 
+def test_models_that_cannot_stop_thinking_always_get_think(client, monkeypatch):
+    monkeypatch.setattr(rag, "ALWAYS_THINK", {"thinker"})
+    ask(client, new_thread(client), "你好", model="thinker", think=False)
+    assert client.chat_kwargs == [{"think": True}]
+
+
 def test_chat_reports_ollama_down(client, monkeypatch):
     def down(**kw):
         raise ConnectionError("Failed to connect to Ollama")
@@ -266,17 +272,19 @@ def test_memories_go_into_every_answer(client):
     assert "我是後端工程師" not in client.prompts[-1][0]["content"]
 
 
-def test_model_menu_lists_installed_chat_models_in_order(client, monkeypatch):
-    installed = ["qwen3:4b", "taide-2602:latest", "qwen3-embedding:0.6b", "gemma4:12b", "qwen3.5:9b"]
+def test_model_menu_lists_every_installed_chat_model(client, monkeypatch):
+    installed = ["brand-new:7b", "gpt-oss:120b-cloud", "kimi-k2:cloud", "qwen3:4b", "taide-2602:latest",
+                 "qwen3-embedding:0.6b", "gemma4:12b", "qwen3.5:9b"]
+    caps = {"taide-2602:latest": ["completion"], "qwen3-embedding:0.6b": ["embedding"]}
     monkeypatch.setattr(rag.ollama, "list", lambda: SimpleNamespace(
         models=[SimpleNamespace(model=m) for m in installed]))
     monkeypatch.setattr(rag.ollama, "show", lambda m: SimpleNamespace(
-        capabilities=["completion", "thinking"] if m != "taide-2602:latest" else ["completion"]))
+        capabilities=caps.get(m, ["completion", "thinking"])))
     rag.capabilities.cache_clear()
     r = client.get("/api/models").get_json()
-    # 沒列在 CHAT_MODELS 的（qwen3:4b、embedding）不出現；沒裝的（granite）也不出現
-    assert r["models"] == ["qwen3.5:9b", "gemma4:12b", "taide-2602:latest"]
-    assert r["thinking"] == ["qwen3.5:9b", "gemma4:12b"] and r["default"] == "qwen3.5:9b"
+    # 實測過的照 CHAT_MODELS 排前面，其他接在後面；embedding、雲端模型與沒裝的（granite）不出現
+    assert r["models"] == ["qwen3.5:9b", "gemma4:12b", "taide-2602:latest", "brand-new:7b", "qwen3:4b"]
+    assert r["thinking"] == ["qwen3.5:9b", "gemma4:12b", "brand-new:7b", "qwen3:4b"] and r["default"] == "qwen3.5:9b"
 
 
 def test_each_model_gets_its_own_context(client, monkeypatch):

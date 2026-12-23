@@ -109,7 +109,9 @@ flask --app app run --port 5050
 | `taide-2602` | 8.2 GB | 聊天、整理書籤 | Gemma 3 TAIDE 12B，台灣用語最自然，回答較短；不支援深入思考 |
 | `qwen3-embedding:0.6b` | 0.64 GB | 檢索 | 中文檢索分數高（C-MTEB 66.3），中文提問也找得到英文網頁的段落 |
 
-聊天室選單只列上面四個聊天模型（`rag.py` 的 `CHAT_MODELS`，沒裝的不會出現）。不支援推理的模型，「深入思考」會自動停用。
+聊天室選單會自動列出 Ollama 上所有裝好的聊天模型：想試新模型，`ollama pull` 之後重新整理網頁就能選，不用改程式或重啟。上面四個實測過的（`rag.py` 的 `CHAT_MODELS`）排在最前面，其他接在後面。embedding 模型不會列出；Ollama 的雲端模型（名稱結尾是 `:cloud` 或 `-cloud`）會把內容送出本機，也不列。不支援推理的模型，「深入思考」會自動停用；`qwen3:4b` 則相反，關不掉推理，沒開「深入思考」也會先想再答。新模型如果把推理過程寫進回答（看得到 `</think>`），就加進 `rag.py` 的 `ALWAYS_THINK`。
+
+沒實測過的模型一律用 12288 的 context。太大的模型會有一部分跑在 CPU、慢很多，選了之後可以用 `ollama ps` 看是不是 `100% GPU`；要給它不同的 context 或排到前面，就加進 `CHAT_MODELS`。
 
 實測（M2 Pro 16GB、同一題同一個來源、context 12288、embedding 模型同時常駐、不開深入思考）：
 

@@ -18,7 +18,7 @@ import ollama
 
 import ingest
 
-# 聊天室的模型選單（照這個順序、只列已經裝好的）→ 各自的 context 長度。
+# 實測過的聊天模型 → 各自的 context 長度。選單照這個順序排最前面，其他裝好的聊天模型會自動接在後面。
 # 16GB M2 Pro 的 GPU 最多用約 10.7GB:模型權重 + KV cache + embedding 模型（1.4GB）要一起放得下，
 # 超過就會有一部分跑在 CPU、慢好幾倍。數字是用 `ollama ps` 實測調的，見 README「模型」
 CHAT_MODELS = {
@@ -28,6 +28,9 @@ CHAT_MODELS = {
     "taide-2602:latest": 12288,  # 台灣用語最道地（Gemma 3 TAIDE 12B），權重 8.2GB
 }
 CHAT_MODEL = "qwen3.5:9b"
+# 關不掉推理的模型：範本固定以 <think> 開頭，送 think=False 只會讓推理混進正文 → 一律送 True，推理才會收進摺疊區塊。
+# ponytail: 手動名單，新模型的回答裡出現 </think> 就加進來
+ALWAYS_THINK = {"qwen3:4b"}
 EMBED_MODEL = "qwen3-embedding:0.6b"
 # Qwen3-Embedding 的用法：查詢端加任務指示，文件端不加
 QUERY_PREFIX = "Instruct: Given a question, retrieve passages from web pages that answer it\nQuery: "
@@ -377,9 +380,12 @@ def capabilities(model):
 
 
 def chat_models():
-    """選單上的模型：CHAT_MODELS 裡已經裝好的，照 CHAT_MODELS 的順序"""
-    installed = {m.model for m in ollama.list().models}
-    return [m for m in CHAT_MODELS if m in installed]
+    """選單上的模型：裝好的聊天模型全列。CHAT_MODELS 裡的照順序排前面，其他照 Ollama 的順序（最近更新的在前）。
+    embedding 模型不能聊天；雲端模型（gemma4:cloud、gpt-oss:120b-cloud）會把來源和記憶送出本機 → 都不列"""
+    installed = [m.model for m in ollama.list().models]
+    others = [m for m in installed if m not in CHAT_MODELS and not m.endswith((":cloud", "-cloud"))
+              and "completion" in capabilities(m)]
+    return [m for m in CHAT_MODELS if m in installed] + others
 
 
 def explain(e):
@@ -451,7 +457,7 @@ def answer(conn, thread_id, messages, model=CHAT_MODEL, think=False):
 
     # 推理模式要先想上千字才開口（M2 Pro 上要等幾十秒）→ 預設關掉，前端「深入思考」才打開。
     # 不支援推理的模型（Granite、TAIDE）帶 think 參數 Ollama 會報錯，所以只給支援的
-    kwargs = {"think": bool(think)} if "thinking" in capabilities(model) else {}
+    kwargs = {"think": bool(think) or model in ALWAYS_THINK} if "thinking" in capabilities(model) else {}
     options = {**OPTIONS, "num_ctx": CHAT_MODELS.get(model, NUM_CTX)}
     yield {"type": "status", "text": "閱讀來源、撰寫回答中…" if hits else "撰寫回答中…"}
     shown, pending = note, ""
