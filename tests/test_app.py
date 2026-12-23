@@ -92,7 +92,7 @@ def test_index_category_counts_follow_search(client):
 def test_records_show_title_description_meta(client):
     soup = BeautifulSoup(page(client)[1], "html.parser")
     rec = soup.find("a", string="Slowloris 防禦").find_parent("li")
-    assert rec.a["href"] == "https://ex.com/slowloris"        # 標題直接連到原網頁
+    assert rec.a["href"] == f"/library/{rowid(client, 'https://ex.com/slowloris')}"   # 標題進閱讀頁
     assert rec.find("p", class_="desc").get_text() == "講 Slowloris"   # 跳過小標題，取第一段
     assert rec.time["datetime"] == "1970-01-01"
     assert "資安" in rec.find("p", class_="meta").get_text()
@@ -120,6 +120,72 @@ def test_readonly_hides_fail_list(client, monkeypatch):
     _, html = page(client, status="fail")
     assert "壞掉的連結" not in html and "https://ex.com/dead" not in html
     assert "未成功" not in html
+
+
+# ---------- GET /library/<id> ----------
+
+def test_article(client):
+    conn = ingest.connect(client.db)
+    ingest.save(conn, {"title": "完整的一篇", "url": "https://ex.com/full"}, status="ok", category="資安",
+                doc="## 背景\n內文", key_points=json.dumps(["用 `a` 限制連線", "<b>粗體</b>"]),
+                explore=json.dumps(["官網：https://ex.org/doc（英文）", "<img src=x onerror=alert(1)>"]), tags=json.dumps(["C#"]))
+    conn.close()
+    code, html = page(client, f"/library/{rowid(client, 'https://ex.com/full')}")
+    soup = BeautifulSoup(html, "html.parser")
+    assert code == 200 and "<h2>背景</h2>" in html             # Markdown 有轉成 HTML
+    assert [m.get_text() for m in soup.select(".points mark")] == ["用 a 限制連線", "<b>粗體</b>"]
+    assert soup.select_one(".explore a")["href"] == "https://ex.org/doc"   # 前後緊接全形標點也要認得出來
+    assert not soup.select(".explore img")                     # 這一欄也是模型寫的，要跳脫
+    assert soup.select_one('.from a[target="_blank"]')["href"] == "https://ex.com/full"
+    assert soup.select_one(".tags li").get_text() == "C#"
+
+
+def test_article_only_ok(client):
+    assert page(client, "/library/9999")[0] == 404
+    assert page(client, f"/library/{rowid(client, 'https://ex.com/dead')}")[0] == 404   # 失敗的可能是私人網址
+
+
+def test_article_readonly(client, monkeypatch):
+    monkeypatch.setattr(webapp, "READONLY", True)
+    assert page(client, f"/library/{rowid(client, 'https://ex.com/slowloris')}")[0] == 200
+
+
+def doc_html(c, doc):
+    conn = ingest.connect(c.db)
+    ingest.save(conn, {"title": "注入測試", "url": "https://ex.com/inject"}, status="ok", doc=doc)
+    conn.close()
+    _, html = page(c, f"/library/{rowid(c, 'https://ex.com/inject')}")
+    return html.split('<section class="doc">', 1)[1].split("</section>", 1)[0]
+
+
+@pytest.mark.parametrize("payload", [
+    "<script>alert(1)</script>",
+    '<img src=x onerror="alert(1)">',
+    '<a href="javascript:alert(1)">點我</a>',
+    "[點我](javascript:alert(1))",          # Markdown 自己產生的連結：靠 nh3 的 url_schemes 擋
+    "[點我](JaVaScRiPt:alert(1))",
+    '<iframe src="https://evil.example"></iframe>',
+    '<p style="position:fixed">x</p>',
+    '<svg onload="alert(1)"></svg>',
+])
+def test_article_has_no_live_html(client, payload):
+    soup = BeautifulSoup(doc_html(client, f"## 背景\n\n{payload}\n\n正常內文"), "html.parser")
+    assert not {t.name for t in soup.find_all(True)} & {"script", "img", "iframe", "svg"}
+    for t in soup.find_all(True):
+        assert not any(a.startswith("on") for a in t.attrs), t
+        assert "style" not in t.attrs, t
+        assert not t.get("href", "").lower().startswith("javascript"), t
+
+
+def test_article_raw_html_shows_as_text(client):
+    # 真實案例：MDN CORS 那篇的文檔寫了「<form> 元素」，會變成真的 <form> 標籤
+    assert "&lt;form&gt; 元素" in doc_html(client, "來自 HTML4.0 的 <form> 元素")
+
+
+def test_article_keeps_markdown(client):
+    html = doc_html(client, "```python\nprint('<b>')\n```\n\n| 參數 | 說明 |\n|:--|--:|\n| a | b |\n\n[文件](https://docs.python.org)")
+    assert '<code class="language-python">' in html and "print('&lt;b&gt;')" in html
+    assert "<table>" in html and 'href="https://docs.python.org"' in html
 
 
 # ---------- GET /about ----------

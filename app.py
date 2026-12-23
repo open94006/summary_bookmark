@@ -13,8 +13,11 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
+import markdown
+import nh3
 from flask import (Flask, Response, abort, g, jsonify, redirect, render_template, request,
                    send_from_directory, url_for)
+from markdown.extensions import Extension
 
 import rag
 from ingest import DEFAULT_DOC_MODEL, DEFAULT_TAG_MODEL, MODELS, connect, parse_bookmarks, seed
@@ -25,6 +28,32 @@ WEB_DIST = Path(__file__).parent / "web" / "dist"
 # 雲端（Cloud Run）沒有 Ollama，檔案系統也是暫時的 → 關掉寫入路徑
 READONLY = os.environ.get("READONLY") == "1"
 app = Flask(__name__)
+
+# doc 是模型讀外部網頁後寫的：網頁裡的提示詞注入可以讓模型吐出 <script>，
+# 而 Python-Markdown 會讓原始 HTML 原樣通過 → 只放行 Markdown 會產生的標籤。
+# 在顯示時才消毒：DB 存原文，白名單之後要調整也不用重跑或遷移資料。
+SANITIZE = dict(
+    tags={"h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr", "ul", "ol", "li",
+          "pre", "code", "blockquote", "strong", "em", "b", "i", "del", "a",
+          "table", "thead", "tbody", "tr", "th", "td"},
+    attributes={"a": {"href", "title"}, "code": {"class"}, "th": {"style"}, "td": {"style"}},
+    url_schemes={"http", "https", "mailto"},
+    filter_style_properties={"text-align"},   # tables 擴充用 style 表示欄位對齊
+)
+
+
+class EscapeHtml(Extension):
+    """原始 HTML 當文字顯示：文檔裡寫「<form> 元素」要看到字，不是變成真的表單或被消毒吃掉。
+    nh3 仍然要留著，擋 [x](javascript:…) 這種 Markdown 自己產生的危險連結"""
+    def extendMarkdown(self, md):
+        md.preprocessors.deregister("html_block")
+        md.inlinePatterns.deregister("html")
+
+
+def render_doc(doc):
+    html = markdown.markdown(doc or "", extensions=["fenced_code", "tables", "sane_lists", EscapeHtml()])
+    return nh3.clean(html, **SANITIZE)
+
 
 def db():
     if "db" not in g:
@@ -93,6 +122,19 @@ def index():
         categories=[(c, n) for c, n in counts if c], total=sum(n for _, n in counts),
         fails=0 if READONLY else one("SELECT COUNT(*) FROM articles WHERE status NOT IN ('ok', 'pending')"),
     )
+
+
+@app.route("/library/<int:rowid>")
+def article(rowid):
+    """閱讀頁。只給整理完成的：失敗或被略過的可能是工作、私人網址，雲端版公開，不能露出"""
+    a = db().execute("SELECT rowid, * FROM articles WHERE rowid = ? AND status = 'ok'", (rowid,)).fetchone()
+    if not a:
+        abort(404)
+    items = lambda key: [str(x) for x in json.loads(a[key] or "[]")]
+    # urlize 靠空白斷詞，「官網：https://…」會認不出網址 → 先把網址前後隔開
+    explore = [re.sub(r"(https?://[!-~]+)", r" \1 ", x) for x in items("explore")]
+    return render_template("article.html", a=a, doc=render_doc(a["doc"]), points=items("key_points"),
+                           explore=explore, tags=items("tags"))
 
 
 @app.route("/about")

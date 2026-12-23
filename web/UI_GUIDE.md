@@ -85,7 +85,7 @@
 
 ### 輸入框工具列
 
-[`ComposerTools.tsx`](src/components/ComposerTools.tsx) 是「一排小設定」的範本。每個按鈕都套 [`ui/chip.ts`](src/components/ui/chip.ts) 的 `chip` class（高 28px、膠囊形、12px 字、平常是次要色），再搭配元件自己的 `size="sm"`。開啟中的狀態塗黃：`aria-pressed:border-on-brand aria-pressed:bg-brand aria-pressed:text-on-brand`。書籤庫與介紹頁的同類按鈕用 `base.html` 的 `.chip`。要加第四個設定時，照這個模式新增一個元件、放進 `ComposerTools` 就好。
+[`ComposerTools.tsx`](src/components/ComposerTools.tsx) 是「一排小設定」的範本。每個按鈕都套 [`ui/chip.ts`](src/components/ui/chip.ts) 的 `chip` class（高 28px、膠囊形、12px 字、平常是次要色），再搭配元件自己的 `size="sm"`。開啟中的狀態塗黃：`aria-pressed:border-on-brand aria-pressed:bg-brand aria-pressed:text-on-brand`。書籤庫、閱讀頁與介紹頁的同類按鈕用 `base.html` 的 `.chip`。要加第四個設定時，照這個模式新增一個元件、放進 `ComposerTools` 就好。
 
 ## 新增元件
 
@@ -137,4 +137,4 @@ cd web && pnpm dlx shadcn@latest add popover
 cd web && pnpm build
 ```
 
-建置通過之後，在瀏覽器確認三種情況：桌機寬度、手機寬度（375px），以及深色模式。書籤庫（`/library`）的改動也要在兩種模式下看過。
+建置通過之後，在瀏覽器確認三種情況：桌機寬度、手機寬度（375px），以及深色模式。書籤庫（`/library`）與閱讀頁（`/library/<id>`）的改動也要在兩種模式下看過。

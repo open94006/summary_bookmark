@@ -4,4 +4,6 @@ opencc-python-reimplemented
 beautifulsoup4
 lxml
 flask
+markdown
+nh3
 mcp>=2.3,<3

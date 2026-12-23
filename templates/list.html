@@ -98,10 +98,11 @@
 <ol class="records">
 {% for a in rows %}
   <li class="record">
-    <a class="title" href="{{ a.url }}" target="_blank" rel="noreferrer">{{ a.title }}</a>
     {% if a.status == 'ok' %}
+      <a class="title" href="{{ url_for('article', rowid=a.rowid) }}">{{ a.title }}</a>
       {% set d = a | describe %}{% if d %}<p class="desc">{{ d }}</p>{% endif %}
     {% else %}
+      <a class="title" href="{{ a.url }}" target="_blank" rel="noreferrer">{{ a.title }}</a>
       <p class="desc fail">{{ a.reason or '處理中' }}</p>
     {% endif %}
     <p class="meta">
