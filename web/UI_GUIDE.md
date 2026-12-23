@@ -109,6 +109,19 @@ cd web && pnpm dlx shadcn@latest add popover
 - **送出去的字不能再改。** assistant-ui 的打字動畫一發現新文字不是舊文字的延續，就會整段清空重打。後端只在標點、空白處切開送出（`rag.py` 的 `SAFE_CUT`），最後的 `done` 必須跟串流內容一字不差。
 - **還沒收尾的 Markdown 先補齊再畫。** `markdown-text.tsx` 的 `closeOpenMarkdown` 會補上粗體、行內程式碼、``` 區塊的結尾，也會先藏起半截的引用編號，以及還沒出現分隔列的表格。要支援新語法時，在這裡補規則。
 
+## 回答的版型
+
+模型只寫一般 Markdown，由 [`lib/layouts.ts`](src/lib/layouts.ts) 改結構、`markdown-text.tsx` 給外觀。不要請模型輸出 HTML 或 JSON 卡片：本機小模型常寫錯格式，外部網頁的內容也可能誘導它寫出惡意 HTML。
+
+| Markdown 寫法 | 畫面 |
+|---|---|
+| 兩項以上，每項都是「`- **名稱**：說明`」 | 卡片，窄畫面變單欄 |
+| 編號清單 | 有連接線的步驟 |
+| `>` 引言 | 黃底提示框 |
+| `## 解答`（或「答案」） | 收合，點了才展開 |
+
+只處理最外層的清單，項目裡的小清單維持原樣。要加新版型時，記得考慮「最後一項還沒打完」的畫面，並在 `tests/layouts.test.ts` 補測試。
+
 ## 響應式
 
 只有一個斷點：`lg`（1024px）。以上是三欄並排，以下左右兩欄收成抽屜，用標題列的「☰」和「來源」打開。全頁高度用 `h-dvh`，手機瀏覽器的網址列伸縮時，輸入框才不會被擋住。
@@ -134,7 +147,7 @@ cd web && pnpm dlx shadcn@latest add popover
 ## 改完要檢查
 
 ```bash
-cd web && pnpm build
+cd web && pnpm build && pnpm test
 ```
 
 建置通過之後，在瀏覽器確認三種情況：桌機寬度、手機寬度（375px），以及深色模式。書籤庫（`/library`）與閱讀頁（`/library/<id>`）的改動也要在兩種模式下看過。

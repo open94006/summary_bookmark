@@ -36,3 +36,4 @@ jobs:
       # build = tsc -b 型別檢查 + vite build;assistant-ui 元件是複製進來的原始碼,改壞了在這裡抓
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - run: pnpm test

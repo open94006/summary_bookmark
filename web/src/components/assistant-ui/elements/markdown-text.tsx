@@ -19,10 +19,11 @@ import {
   useState,
 } from "react";
 import { useAuiState, type TextMessagePartProps } from "@assistant-ui/react";
-import { CheckIcon, CopyIcon, ImageIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CopyIcon, ImageIcon, LightbulbIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
+import { rehypeLayouts } from "@/lib/layouts";
 import { cn } from "@/lib/utils";
 import { canPreload, hostOf } from "../utils/href";
 
@@ -84,6 +85,7 @@ const MarkdownTextImpl: FC<MarkdownTextProps> = ({
       <MarkdownTextPrimitive
         preprocess={preprocess}
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeLayouts]}
         className="aui-md"
         components={markdownComponents}
         componentsByLanguage={stableComponentsByLanguage}
@@ -247,19 +249,25 @@ const defaultComponents = memoizeMarkdownComponents({
       </a>
     );
   },
-  blockquote: ({ className, ...props }) => (
+  // 引言當提示框用（提示詞要求重要提醒寫成 >）
+  blockquote: ({ className, children, ...props }) => (
     <blockquote
       className={cn(
-        "aui-md-blockquote border-muted-foreground/30 text-muted-foreground my-3 border-s-2 ps-4",
+        "aui-md-blockquote bg-brand/25 my-3 flex gap-2.5 rounded-lg px-3.5 py-2.5 first:mt-0 last:mb-0",
         className,
       )}
       {...props}
-    />
+    >
+      <LightbulbIcon aria-hidden className="mt-1 size-4 shrink-0" />
+      <div className="min-w-0 flex-1">{children}</div>
+    </blockquote>
   ),
+  // data-layout 由 lib/layouts.ts 標上：cards/card/card-title 是卡片，steps/step 是步驟
   ul: ({ className, ...props }) => (
     <ul
       className={cn(
         "aui-md-ul marker:text-muted-foreground my-3 ms-5 list-disc [&>li]:mt-1",
+        "data-[layout=cards]:ms-0 data-[layout=cards]:grid data-[layout=cards]:list-none data-[layout=cards]:gap-2 data-[layout=cards]:@lg:grid-cols-2",
         className,
       )}
       {...props}
@@ -269,6 +277,7 @@ const defaultComponents = memoizeMarkdownComponents({
     <ol
       className={cn(
         "aui-md-ol marker:text-muted-foreground my-3 ms-5 list-decimal [&>li]:mt-1",
+        "data-[layout=steps]:ms-0 data-[layout=steps]:list-none",
         className,
       )}
       {...props}
@@ -319,13 +328,41 @@ const defaultComponents = memoizeMarkdownComponents({
     />
   ),
   li: ({ className, ...props }) => (
-    <li className={cn("aui-md-li leading-relaxed", className)} {...props} />
+    <li
+      className={cn(
+        "aui-md-li leading-relaxed",
+        // 單數張時最後一張佔滿整列；含程式碼的也佔滿，才不會擠
+        "data-[layout=card]:bg-card data-[layout=card]:mt-0 data-[layout=card]:min-w-0 data-[layout=card]:rounded-lg data-[layout=card]:border data-[layout=card]:px-3.5 data-[layout=card]:py-3 data-[layout=card]:last:odd:col-span-full data-[layout=card]:has-[pre]:col-span-full",
+        // 左邊是編號，before 是圓圈、after 是連到下一步的線
+        "data-[layout=step]:relative data-[layout=step]:mt-0 data-[layout=step]:min-h-6 data-[layout=step]:ps-9 data-[layout=step]:not-last:pb-4",
+        "data-[layout=step]:before:bg-foreground data-[layout=step]:before:text-background data-[layout=step]:before:absolute data-[layout=step]:before:start-0 data-[layout=step]:before:top-0.5 data-[layout=step]:before:flex data-[layout=step]:before:h-6 data-[layout=step]:before:min-w-6 data-[layout=step]:before:items-center data-[layout=step]:before:justify-center data-[layout=step]:before:rounded-full data-[layout=step]:before:px-1 data-[layout=step]:before:text-xs data-[layout=step]:before:font-medium data-[layout=step]:before:content-[attr(data-step)]",
+        "data-[layout=step]:not-last:after:bg-border data-[layout=step]:not-last:after:absolute data-[layout=step]:not-last:after:start-3 data-[layout=step]:not-last:after:top-7.5 data-[layout=step]:not-last:after:bottom-0.5 data-[layout=step]:not-last:after:w-px",
+        className,
+      )}
+      {...props}
+    />
   ),
   strong: ({ className, ...props }) => (
     <strong
-      className={cn("aui-md-strong font-semibold", className)}
+      className={cn("aui-md-strong font-semibold data-[layout=card-title]:mb-0.5 data-[layout=card-title]:block", className)}
       {...props}
     />
+  ),
+  // 測驗的解答：原生 <details>，鍵盤和螢幕報讀器都能用
+  details: ({ className, ...props }) => (
+    <details className={cn("aui-md-details group/answers my-4 rounded-lg border last:mb-0", className)} {...props} />
+  ),
+  summary: ({ className, children, ...props }) => (
+    <summary
+      className={cn(
+        "aui-md-summary hover:bg-muted focus-visible:ring-ring flex cursor-pointer list-none items-center gap-2 rounded-lg px-3.5 py-2.5 font-semibold outline-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden [&+div]:px-3.5 [&+div]:pb-3.5",
+        className,
+      )}
+      {...props}
+    >
+      <ChevronRightIcon aria-hidden className="size-4 shrink-0 transition-transform group-open/answers:rotate-90 motion-reduce:transition-none" />
+      {children}
+    </summary>
   ),
   sup: ({ className, ...props }) => (
     <sup

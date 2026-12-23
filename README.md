@@ -236,7 +236,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-測試不連網、不呼叫 Ollama：網路下載、embedding 與模型回應都換成假的，資料庫用暫存檔，不會動到 `kb.db` 和 `chat.db`。前端的型別檢查是 `cd web && pnpm build`，CI 兩個都會跑。書籤檔用的是 `tests/fixtures/bookmarks.html`，不是你自己的 `bookmarks.html`。
+測試不連網、不呼叫 Ollama：網路下載、embedding 與模型回應都換成假的，資料庫用暫存檔，不會動到 `kb.db` 和 `chat.db`。前端的型別檢查是 `cd web && pnpm build`，回答版型的測試是 `pnpm test`，CI 都會跑。書籤檔用的是 `tests/fixtures/bookmarks.html`，不是你自己的 `bookmarks.html`。
 
 ### 檢索評測
 
