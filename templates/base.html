@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{# 深淺色：記住的選擇優先，沒選過就跟系統。放最前面，畫面才不會先閃一下白底（跟 web/index.html 同一段） #}
+<script>document.documentElement.classList.toggle("dark", (localStorage.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark")</script>
+{% block head %}{% endblock %}
+<title>{% block title %}書籤庫 · BookMark.{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='tokens.css') }}">
+<style>
+  /* 只用 tokens.css 的變數，規則見 web/UI_GUIDE.md */
+  body { font: 15px/1.7 var(--bm-font); background: var(--bm-paper); color: var(--bm-ink); margin: 0;
+         -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 46rem; margin: 0 auto; padding: 1.25rem 1.25rem 4rem; }
+  a { color: inherit; text-underline-offset: .25em; }
+  :focus-visible { outline: 2px solid var(--bm-accent-ink); outline-offset: 2px; }
+  input, button { font: inherit; color: inherit; }
+  input { min-width: 0; padding: .45rem .75rem; border: 1px solid var(--bm-line); border-radius: calc(var(--bm-radius) * .8);
+          background: var(--bm-surface); }
+  input:focus-visible { outline: 2px solid var(--bm-accent-ink); outline-offset: 0; border-color: transparent; }
+  .btn { display: inline-flex; align-items: center; gap: .35rem; padding: .45rem .9rem; border-radius: calc(var(--bm-radius) * .8);
+         border: 1px solid var(--bm-line); background: var(--bm-surface); cursor: pointer; white-space: nowrap; font-size: .875rem; }
+  .btn:hover { background: var(--bm-wash); }
+  .btn.primary { background: var(--bm-ink); color: var(--bm-paper); border-color: var(--bm-ink); }
+  .btn.primary:hover { opacity: .85; }
+  .btn.icon { padding: .45rem; color: var(--bm-muted); }
+  .btn.icon:hover { color: var(--bm-ink); }
+  a.btn { text-decoration: none; }
+  .btn.sm { padding: .2rem .65rem; font-size: .8rem; }
+  .muted { color: var(--bm-muted); }
+  /* 選一個：書籤庫的分類、介紹頁的問題。選中的塗上螢光筆；外框用深色，黃底在淺色底上才看得出邊界 */
+  .chips { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+  .chip { padding: .15rem .7rem; border: 1px solid var(--bm-line); border-radius: calc(var(--bm-radius) * .8); background: none;
+          font-size: .875rem; text-decoration: none; cursor: pointer; white-space: nowrap; }
+  .chip:hover { background: var(--bm-wash); }
+  .chip:is([aria-current="true"], [aria-pressed="true"]) { background: var(--bm-accent); color: var(--bm-on-accent);
+          border-color: var(--bm-on-accent); }
+  /* 深淺色切換鈕：淺色時顯示月亮、深色時顯示太陽 */
+  .dark .i-moon, :root:not(.dark) .i-sun { display: none; }
+  {% block style %}{% endblock %}
+</style>
+<div class="wrap">{% block content %}{% endblock %}</div>

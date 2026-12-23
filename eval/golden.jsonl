@@ -1,0 +1,25 @@
+{"type": "keyword", "q": "53300 是什麼錯誤？", "url": "https://eval.local/postgres-connections", "must_contain": "53300"}
+{"type": "keyword", "q": "exit code 137 代表什麼", "url": "https://eval.local/docker-oom", "must_contain": "128 + 9"}
+{"type": "keyword", "q": "HEAD@{2} 怎麼用", "url": "https://eval.local/git-recovery", "must_contain": "HEAD@{2}"}
+{"type": "keyword", "q": "PYTHONASYNCIODEBUG 有什麼作用", "url": "https://eval.local/python-asyncio", "must_contain": "PYTHONASYNCIODEBUG=1"}
+{"type": "keyword", "q": "OOM command not allowed when used memory > 'maxmemory' 怎麼解", "url": "https://eval.local/redis-memory", "must_contain": "OOM command not allowed"}
+{"type": "keyword", "q": "proxy_read_timeout 預設幾秒", "url": "https://eval.local/nginx-proxy", "must_contain": "後兩個預設都是 60 秒"}
+{"type": "keyword", "q": "s-maxage 跟 max-age 差在哪", "url": "https://eval.local/http-caching", "must_contain": "s-maxage 只對共享快取生效"}
+{"type": "keyword", "q": "max_prepared_statements 是哪一版開始支援", "url": "https://eval.local/postgres-connections", "must_contain": "PgBouncer 1.21"}
+{"type": "paraphrase", "q": "上線新版本後使用者畫面還是舊的，靜態檔該怎麼設定？", "url": "https://eval.local/http-caching", "must_contain": "immutable"}
+{"type": "paraphrase", "q": "不小心把分支刪掉了，還救得回來嗎？", "url": "https://eval.local/git-recovery", "must_contain": "git reflog"}
+{"type": "paraphrase", "q": "資料庫有連線開了交易卻一直沒結束，怎麼自動清掉？", "url": "https://eval.local/postgres-connections", "must_contain": "idle_in_transaction_session_timeout"}
+{"type": "paraphrase", "q": "上傳大檔案失敗，但後端完全沒有任何紀錄", "url": "https://eval.local/nginx-proxy", "must_contain": "client_max_body_size"}
+{"type": "paraphrase", "q": "How do I stop one slow function from freezing all my other coroutines?", "url": "https://eval.local/python-asyncio", "must_contain": "asyncio.to_thread"}
+{"type": "paraphrase", "q": "How do I prevent a container from using swap?", "url": "https://eval.local/docker-oom", "must_contain": "--memory-swap"}
+{"type": "paraphrase", "q": "When one of several parallel jobs fails, how do I automatically cancel the rest?", "url": "https://eval.local/python-asyncio", "must_contain": "TaskGroup"}
+{"type": "paraphrase", "q": "Redis 用一陣子後，作業系統看到的佔用比資料量大很多，怎麼回事？", "url": "https://eval.local/redis-memory", "must_contain": "mem_fragmentation_ratio"}
+{"type": "cross_lang", "q": "中文全文檢索為什麼搜不到句子中間的詞？", "url": "https://eval.local/sqlite-fts5", "must_contain": "jieba"}
+{"type": "cross_lang", "q": "bm25 的分數要怎麼排序？數字越大越好嗎？", "url": "https://eval.local/sqlite-fts5", "must_contain": "more negative"}
+{"type": "cross_lang", "q": "使用者輸入的搜尋字有引號會讓查詢壞掉，該怎麼處理？", "url": "https://eval.local/sqlite-fts5", "must_contain": "fts5: syntax error near"}
+{"type": "cross_lang", "q": "容器的記憶體上限要從哪個檔案看？", "url": "https://eval.local/docker-oom", "must_contain": "memory.max"}
+{"type": "cross_lang", "q": "Java 程式在容器裡 heap 開太大被砍掉怎麼辦？", "url": "https://eval.local/docker-oom", "must_contain": "MaxRAMPercentage"}
+{"type": "cross_lang", "q": "在 Jupyter 裡跑非同步程式出現錯誤，怎麼解決？", "url": "https://eval.local/python-asyncio", "must_contain": "nest_asyncio"}
+{"type": "cross_lang", "q": "背景任務莫名其妙消失，還跳出警告訊息", "url": "https://eval.local/python-asyncio", "must_contain": "Task was destroyed"}
+{"type": "cross_lang", "q": "How do I safely overwrite a remote branch after rewriting history?", "url": "https://eval.local/git-recovery", "must_contain": "--force-with-lease"}
+{"type": "cross_lang", "q": "What is the difference between no-cache and no-store?", "url": "https://eval.local/http-caching", "must_contain": "no-store"}

@@ -1,0 +1,39 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      # 測試把 ollama 與 trafilatura 都 mock 掉 → 不需要 Ollama 伺服器、不連網、不用 secret
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      # build = tsc -b 型別檢查 + vite build;assistant-ui 元件是複製進來的原始碼,改壞了在這裡抓
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test

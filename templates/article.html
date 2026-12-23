@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}{{ a.title }}{% endblock %}
+{% block style %}
+  .top { display: flex; align-items: center; gap: .5rem; margin-bottom: 1.25rem; }
+  .top :first-child { margin-right: auto; }
+  article { background: var(--bm-surface); border: 1px solid var(--bm-line); border-radius: var(--bm-radius);
+            padding: 2rem clamp(1.25rem, 5vw, 2.75rem) 2.5rem; overflow-wrap: anywhere; }
+  .from { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1rem; margin: 0; font-size: .875rem; color: var(--bm-muted); }
+  article a:not(.chip) { color: var(--bm-accent-ink); }
+  h1 { margin: .75rem 0 0; font-size: clamp(1.5rem, 1.2rem + 1.5vw, 1.9rem); line-height: 1.4; font-weight: 600; text-wrap: balance; }
+  article > section { margin-top: 2.25rem; }
+  article > section > h2:first-child { margin: 0 0 .75rem; font-size: 1rem; font-weight: 600; }
+  /* 重點直接畫上螢光筆，一行一行塗，換行也接得起來 */
+  .points { list-style: none; margin: 0; padding: 0 0 0 .3em; display: grid; gap: .6rem; font-size: 1.05rem; line-height: 1.85; }
+  .points mark { background: var(--bm-accent); color: var(--bm-on-accent); padding: .12em .3em; margin-left: -.3em;
+                 -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .explore { margin: 0; padding-left: 1.4rem; display: grid; gap: .4rem; }
+  .tags { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; margin: 0; padding: 0; font-size: .8rem; }
+  .tags li { padding: .1rem .6rem; background: var(--bm-wash); border-radius: calc(var(--bm-radius) * .6); }
+
+  /* 知識文檔：render_doc() 的輸出 */
+  .doc { line-height: 1.95; }
+  .doc > div > :first-child { margin-top: 0; }
+  .doc > div > :last-child { margin-bottom: 0; }
+  .doc p, .doc ul, .doc ol, .doc pre, .doc table, .doc blockquote { margin: 0 0 1rem; }
+  .doc :is(h1, h2, h3, h4, h5, h6) { margin: 1.75rem 0 .5rem; font-size: 1rem; font-weight: 600; line-height: 1.5; }
+  .doc ul, .doc ol { padding-left: 1.4rem; }
+  .doc blockquote { padding-left: 1rem; border-left: 2px solid var(--bm-line); color: var(--bm-muted); }
+  .doc code { font: .9em var(--bm-font-mono); background: var(--bm-wash); padding: .1em .35em; border-radius: .25em; }
+  .doc pre { padding: .9rem 1rem; overflow-x: auto; line-height: 1.7; background: var(--bm-wash); border-radius: calc(var(--bm-radius) * .8); overflow-wrap: normal; }
+  .doc pre code { padding: 0; background: none; }
+  .doc table { display: block; overflow-x: auto; border-collapse: collapse; overflow-wrap: normal; }
+  .doc :is(th, td) { padding: .4rem .75rem; border: 1px solid var(--bm-line); text-align: left; }
+{% endblock %}
+{% block content %}
+<header class="top">
+  <a class="btn" href="/library">回書籤庫</a>
+  {% include "_theme_toggle.html" %}
+</header>
+<main>
+<article>
+  <p class="from">
+    {% if a.category %}<a class="chip" href="{{ url_for('index', category=a.category) }}">{{ a.category }}</a>{% endif %}
+    <a href="{{ a.url }}" target="_blank" rel="noreferrer">看原網頁 {{ a.domain }}</a>
+    <span>{{ a | created }} 加入</span>
+  </p>
+  <h1>{{ a.title }}</h1>
+  {% if points %}
+  <section>
+    <h2>重點</h2>
+    <ul class="points">{% for p in points %}<li><mark>{{ p | replace("`", "") }}</mark></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if doc %}
+  <section class="doc">
+    <h2>知識文檔</h2>
+    {# 已在 render_doc() 消毒 #}
+    <div>{{ doc | safe }}</div>
+  </section>
+  {% endif %}
+  {% if explore %}
+  <section>
+    <h2>延伸學習</h2>
+    <ol class="explore">{% for e in explore %}<li>{{ e | urlize(target="_blank", rel="noreferrer") }}</li>{% endfor %}</ol>
+  </section>
+  {% endif %}
+  {% if tags %}
+  <section>
+    <h2>標籤</h2>
+    <ul class="tags">{% for t in tags %}<li>{{ t }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+</article>
+</main>
+{% endblock %}

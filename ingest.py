@@ -3,7 +3,6 @@
 流程:bookmarks.html → trafilatura 擷取正文 → 兩次 Ollama 呼叫(JSON schema 強制結構) → SQLite
 
 用法:
-    python ingest.py --self-check              # 只驗解析器,不連網不打模型
     python ingest.py --limit 3                 # 小批試跑
     python ingest.py                           # 全跑(已完成的自動跳過)
     python ingest.py --doc-model qwen3:4b --tag-model qwen3:4b    # win11 低配用法
@@ -16,11 +15,14 @@
 """
 
 import argparse
+import fcntl
 import json
+import os
+import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import ollama
 import trafilatura
@@ -30,22 +32,28 @@ from opencc import OpenCC
 BOOKMARKS_FILE = "bookmarks.html"
 DB_FILE = "kb.db"
 
-# 四顆模型全保留,用 --doc-model / --tag-model 切換。
+# 整理書籤可用的模型，用 --doc-model / --tag-model 切換。
 # max_chars 是餵給模型的正文上限,依該模型實際跑的硬體 context 調整。
 MODELS = {
     "taide-2602":                 {"max_chars": 12000, "num_ctx": 16384, "think": None},
-    "Llama-3.1-TAIDE-LX-8B-Chat": {"max_chars":  6000, "num_ctx":  8192, "think": None},
     "qwen3:4b":                   {"max_chars":  6000, "num_ctx":  8192, "think": False},
-    "qwen2.5-coder:7b":           {"max_chars":  6000, "num_ctx":  8192, "think": None},
+    "gemma4:12b":                 {"max_chars": 12000, "num_ctx": 16384, "think": False},
+    "granite4.1:8b":              {"max_chars": 12000, "num_ctx": 16384, "think": None},
 }
 DEFAULT_DOC_MODEL = "taide-2602"   # 長文:繁中品質優先
 DEFAULT_TAG_MODEL = "qwen3:4b"     # 短輸出:速度優先
+# ponytail: 只限 CPU 執行緒數(一半核心)。RAM 由模型大小決定,client 端壓不住,
+# 要壓 RAM 就在 Ollama 伺服器設 OLLAMA_MAX_LOADED_MODELS=1 或換小模型。
+NUM_THREAD = max(1, (os.cpu_count() or 2) // 2)
 
 CATEGORIES = ["資安", "前端", "後端", "網路與基礎建設",
               "DevOps", "AI與資料", "工具與服務", "其他"]
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (bookmark-organizer)"}
 TAG_INPUT_CHARS = 2000       # 分類用不到全文,餵開頭就夠,省一半時間
+# 維基百科(MediaWiki)的註腳 <sup class="reference">[4]</sup> 抽成文字後跟聊天室的引用編號 [n] 一模一樣,
+# 模型會照抄成錯的來源編號 → 抽正文前先拿掉。只認這個 class,程式碼裡的 arr[0] 不受影響
+FOOTNOTE_RE = re.compile(r'<sup\b[^>]*\bclass="[^"]*\breference\b[^"]*"[^>]*>.*?</sup>', re.S)
 
 # 略過政策。key = 顯示用的理由,value = URL 內含即命中的片段。
 # 由上而下比對,先命中先贏 →「登入牆」那組路徑片段最泛用,故放最後
@@ -88,6 +96,13 @@ GOV_PATTERNS = (".gov.tw", ".gov.taipei", ".edu.tw/gov", "gov.tw/")
 
 _cc = OpenCC("s2twp")        # 簡體 → 台灣正體(含慣用詞轉換)
 to_tw = _cc.convert
+
+
+def tw_title(title):
+    """網頁標題有簡體字才轉。to_tw 連用詞一起換,繁體標題的「官方文件」會變成「官方檔案」"""
+    odd = set(title) - set(title.encode("big5", "ignore").decode("big5"))   # Big5 沒有的字:簡體、emoji…
+    return to_tw(title) if any(to_tw(c) != c for c in odd) else title
+
 
 DOC_MIN_CHARS = 300          # 需求 3:每筆知識文檔 300 字以上
 
@@ -132,6 +147,7 @@ CREATE TABLE IF NOT EXISTS articles (
   tag_model   TEXT,
   status      TEXT,
   reason      TEXT,
+  image       TEXT,
   updated_at  TEXT
 );
 """
@@ -193,6 +209,14 @@ def ask_gov(url, allow_gov):
     return None if ans == "y" else ("ask_gov", "你選擇略過")
 
 
+def clean_image(page_url, raw):
+    """og:image 來自外部網站,不可信:補成絕對網址,只收 http/https"""
+    if not raw:
+        return ""
+    full = urljoin(page_url, raw.strip())
+    return full if urlparse(full).scheme in ("http", "https") else ""
+
+
 def fetch_content(url, allow_gov=False):
     """擷取正文。回傳 (dict|None, status, reason)"""
     if (hit := policy_skip(url)):
@@ -205,7 +229,7 @@ def fetch_content(url, allow_gov=False):
         return None, "fetch_fail", "下載失敗或逾時"
 
     raw = trafilatura.extract(
-        downloaded, output_format="json", with_metadata=True,
+        FOOTNOTE_RE.sub("", downloaded), output_format="json", with_metadata=True,
         include_comments=False, include_tables=True, favor_recall=True,
     )
     data = json.loads(raw) if raw else {}
@@ -219,9 +243,11 @@ def fetch_content(url, allow_gov=False):
         return None, "fetch_fail", f"取不到正文({len(text)} 字)"
 
     return {
+        "title": tw_title(data.get("title") or ""),
         "body": text,
         "author": data.get("author") or "",
         "published": data.get("date") or "",
+        "image": clean_image(url, data.get("image")),
     }, "ok", ""
 
 
@@ -237,7 +263,7 @@ def _chat_json(model, prompt, schema):
         model=model,
         messages=[{"role": "user", "content": prompt}],
         format=schema,
-        options={"num_ctx": cfg["num_ctx"], "temperature": 0.3},
+        options={"num_ctx": cfg["num_ctx"], "temperature": 0.3, "num_thread": NUM_THREAD},
         **kwargs,
     )
     return json.loads(r["message"]["content"])
@@ -286,6 +312,19 @@ def _call_with_retry(model, prompt, schema, label, tries=3):
     raise ValueError(f"{label} {tries} 次都不合格")
 
 
+def clean_doc(text):
+    """拿掉模型把整份文件包起來的 ```markdown fence。```python 這類真正的程式碼區塊不動"""
+    lines = text.split("\n")
+    kept = [l for l in lines if l.strip().lower() not in ("```markdown", "```md")]
+    if len(kept) == len(lines):
+        return text
+    # 包裹 fence 的結尾:拿掉開頭後 fence 變奇數,最後一個單獨的 ``` 就是它
+    fences = [i for i, l in enumerate(kept) if l.strip().startswith("```")]
+    if len(fences) % 2 and kept[fences[-1]].strip() == "```":
+        del kept[fences[-1]]
+    return "\n".join(kept).strip()
+
+
 def gen_doc(model, bm, body):
     max_chars = MODELS.get(model, {}).get("max_chars", 6000)
     prompt = f"""你是台灣的知識庫整理助手。以下是一個網頁書籤與其實際內文。
@@ -328,9 +367,14 @@ def gen_tags(model, bm, body):
 # ---------- DB ----------
 
 def connect(db_file):
-    conn = sqlite3.connect(db_file)
+    # timeout = SQLite busy_timeout:別的連線在寫時等它,不要直接丟 database is locked
+    conn = sqlite3.connect(db_file, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA_SQL)
+    # CREATE TABLE IF NOT EXISTS 不會替舊表加欄位 → 自己補
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(articles)")}
+    if "image" not in cols:
+        conn.execute("ALTER TABLE articles ADD COLUMN image TEXT DEFAULT ''")
     return conn
 
 
@@ -340,7 +384,7 @@ def _row(bm, **fields):
         "add_date": bm.get("add_date"), "domain": urlparse(bm["url"]).netloc,
         "author": "", "published": "", "body": "", "doc": "",
         "key_points": "[]", "explore": "[]", "category": "", "tags": "[]",
-        "doc_model": "", "tag_model": "", "status": "pending", "reason": "",
+        "doc_model": "", "tag_model": "", "status": "pending", "reason": "", "image": "",
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     row.update(fields)
@@ -382,25 +426,48 @@ def run(args):
     if added:
         print(f"新登記 {added} 筆待處理")
 
-    # 預設只跑 pending。失敗過的不自動重試 —— 死連結每次重抓是浪費,要重試加 --retry
-    cond = "status != 'ok'" if args.retry else "status = 'pending'"
-    todo = [dict(r) for r in conn.execute(
-        f"SELECT * FROM articles WHERE {cond} ORDER BY rowid")]
-    if args.limit:
-        todo = todo[:args.limit]
+    # 同一時間只讓一個行程處理(BM-16)。拿不到鎖就排隊等,不直接結束:
+    # 直接結束會有空窗 —— 持鎖者剛查完「沒有 pending」正要退出,新登記的那筆就沒人做。
+    # 行程被 kill -9 時 OS 會自動放鎖;我們不寫 processing 狀態,所以那筆仍是 pending,下次會重做。
+    # ponytail: 單機檔案鎖。要多台機器一起跑再改成資料庫層的 atomic claim + lease
+    lock = open(f"{args.db}.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("另一個 ingest 正在處理,排隊等它結束…")
+        fcntl.flock(lock, fcntl.LOCK_EX)
 
+    # 預設只跑 pending。失敗過的不自動重試 —— 死連結每次重抓是浪費,要重試加 --retry。
+    # --url 只做那一筆:不是 ok 就重做(失敗的也算),已經 ok 要加 --retry 才重跑
+    if args.url:
+        cond, params = ("url = ?", (args.url,)) if args.retry else ("url = ? AND status != 'ok'", (args.url,))
+    else:
+        cond, params = ("status != 'ok'" if args.retry else "status = 'pending'"), ()
     done = conn.execute("SELECT COUNT(*) FROM articles WHERE status='ok'").fetchone()[0]
-    print(f"已完成 {done} 筆,本次處理 {len(todo)} 筆")
+    left = conn.execute(f"SELECT COUNT(*) FROM articles WHERE {cond}", params).fetchone()[0]
+    print(f"已完成 {done} 筆,待處理 {left} 筆")
     print(f"長文模型:{args.doc_model}  分類模型:{args.tag_model}\n")
 
-    for i, bm in enumerate(todo, 1):
-        print(f"[{i}/{len(todo)}] {bm['title'][:50]}")
+    # 每輪重查下一筆,不一次撈成清單:處理途中 /add 進來的也會被這個行程接著做。
+    # 用 rowid 往前推進,--retry 時失敗的那筆才不會被一直重抓
+    last, i = 0, 0
+    while not (args.limit and i >= args.limit):
+        r = conn.execute(f"SELECT rowid, * FROM articles WHERE {cond} AND rowid > ? "
+                         "ORDER BY rowid LIMIT 1", (*params, last)).fetchone()
+        if r is None:
+            break
+        last, i = r["rowid"], i + 1
+        bm = dict(r)
+        print(f"[{i}] {bm['title'][:50]}")
 
         content, status, reason = fetch_content(bm["url"], args.allow_gov)
         if status != "ok":
             print(f"    略過:{reason}")
             save(conn, bm, status=status, reason=reason)
             continue
+        # 只用網址登記的(網站「加入」、--url)標題就是網址本身 → 換成網頁自己的標題
+        if (page_title := content.pop("title")) and bm["title"] == bm["url"]:
+            bm["title"] = page_title
 
         try:
             doc = gen_doc(args.doc_model, bm, content["body"])
@@ -414,7 +481,7 @@ def run(args):
         tags = [to_tw(s) for s in tag["tags"]]
         save(
             conn, bm, status="ok", **content,
-            doc=to_tw(doc["doc"].strip()),
+            doc=clean_doc(to_tw(doc["doc"].strip())),
             key_points=json.dumps([to_tw(s) for s in doc["key_points"]], ensure_ascii=False),
             explore=json.dumps([to_tw(s) for s in doc["explore"]], ensure_ascii=False),
             category=tag["category"],
@@ -436,49 +503,36 @@ def run(args):
             print(f"  {r['url']}")
 
 
-def self_check(path):
-    """無網路、無模型的解析器自檢"""
-    bms = parse_bookmarks(path)
-    assert len(bms) == 10, f"應解析出 10 筆,實得 {len(bms)}"
-    for b in bms:
-        assert b["url"].startswith("http"), b
-        assert b["folder"] == "Security", f"資料夾應為 Security,實得 {b['folder']!r}"
-        # v1 的既有 bug:標題內部殘留換行與連續空白
-        assert "\n" not in b["title"], f"標題含換行:{b['title']!r}"
-        assert "  " not in b["title"], f"標題含連續空白:{b['title']!r}"
-        assert b["title"], "標題不可為空"
-    assert any(b["add_date"] for b in bms), "應至少有一筆抓到 add_date"
-    assert to_tw("这个软件的网络数据库") == "這個軟體的網路資料庫", "opencc s2twp 轉換異常"
+def backfill_images(db_file):
+    """替既有 ok 文章補封面圖:只抓 metadata,不呼叫模型。
+    不走 save():它會用 _row() 預設值把 doc、tags 等欄位洗掉"""
+    conn = connect(db_file)
+    todo = conn.execute(
+        "SELECT url FROM articles WHERE status='ok' AND (image IS NULL OR image='')").fetchall()
+    filled = 0
+    for i, r in enumerate(todo, 1):
+        url = r["url"]
+        downloaded = trafilatura.fetch_url(url)
+        meta = trafilatura.extract_metadata(downloaded) if downloaded else None
+        image = clean_image(url, meta.image if meta else None)
+        print(f"[{i}/{len(todo)}] {'有圖' if image else '無圖'}  {url[:70]}")
+        if image:   # 抓失敗或沒圖就跳過,不改 status
+            conn.execute("UPDATE articles SET image=? WHERE url=?", (image, url))
+            conn.commit()
+            filled += 1
+    print(f"補上 {filled}/{len(todo)} 篇封面圖")
 
-    # 略過政策:該擋的要擋,技術文章不能被誤殺
-    must_skip = {
-        "https://www.instagram.com/p/abc": "社群網站",
-        "https://www.threads.com/@someone": "社群網站",
-        "https://chatgpt.com/c/123": "AI 問答網站",
-        "https://claude.ai/chat/123": "AI 問答網站",
-        "https://liondesign.example.com/admin": "工作環境",
-        "https://shopnex.example.com/orders": "工作環境",
-        "https://shopee.tw/product/1": "購物網站",
-        "https://www.ecpay.com.tw/checkout": "金流相關",
-        "https://example.com/login": "登入牆",
-    }
-    for url, want in must_skip.items():
-        hit = policy_skip(url)
-        assert hit and hit[1] == want, f"{url} 應擋下({want}),實得 {hit}"
-    must_pass = [
-        "https://blog.miniasp.com/post/2009/01/16/Web-developer-should-know-about-HTTP-Status-Code",
-        "https://github.com/Deltik/mod_antiloris",
-        "https://securityheaders.com/",
-        "https://letsencrypt.org/zh-tw/",
-        "http://trilliums.blog.fc2.com/blog-entry-11.html",
-    ]
-    for url in must_pass:
-        assert policy_skip(url) is None, f"技術文章被誤殺:{url}"
-    # zerossl 的 /dashboard 本來就該擋(真的需要登入)
-    assert policy_skip("https://app.zerossl.com/dashboard") == ("skip_login", "登入牆")
-    assert is_gov("https://www.moda.gov.tw/press/1") and not is_gov("https://github.com/x")
 
-    print(f"self-check OK — {len(bms)} 筆,資料夾/標題/繁體轉換/略過政策皆正常")
+def fix_docs(db_file):
+    """只改 doc 欄。不走 save():它會用 _row() 預設值把其他欄位洗掉"""
+    conn = connect(db_file)
+    n = 0
+    for r in conn.execute("SELECT url, doc FROM articles WHERE status='ok'").fetchall():
+        if (new := clean_doc(r["doc"] or "")) != (r["doc"] or ""):
+            conn.execute("UPDATE articles SET doc=? WHERE url=?", (new, r["url"]))
+            n += 1
+    conn.commit()
+    print(f"修正 {n} 篇知識文檔")
 
 
 def main():
@@ -491,11 +545,15 @@ def main():
     p.add_argument("--limit", type=int, help="只處理前 N 筆")
     p.add_argument("--retry", action="store_true", help="連先前失敗/略過的也重跑")
     p.add_argument("--allow-gov", action="store_true", help="政府網站不逐筆詢問,一律處理")
-    p.add_argument("--self-check", action="store_true")
+    p.add_argument("--backfill-images", action="store_true", help="替既有文章補封面圖(不呼叫模型)")
+    p.add_argument("--fix-docs", action="store_true", help="清掉既有知識文檔裡包住整份的 ```markdown")
     args = p.parse_args()
 
-    if args.self_check:
-        self_check(args.file)
+    if args.backfill_images:
+        backfill_images(args.db)
+        return
+    if args.fix_docs:
+        fix_docs(args.db)
         return
     run(args)
 
